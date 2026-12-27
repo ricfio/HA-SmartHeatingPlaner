@@ -156,6 +156,8 @@
   "ui.choose": "choose …",
   "ui.create": "Create",
   "ui.program": "Program",
+  "ui.program_to_edit": "Program to edit",
+  "ui.program_active": "Active program",
   "ui.transferring": "transferring …",
   "ui.program_mismatch": "Program {edit} is shown, but program {active} is active.",
   "ui.show_active_program": "Show active program",

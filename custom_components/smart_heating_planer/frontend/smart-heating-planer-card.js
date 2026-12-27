@@ -204,6 +204,7 @@ class SmartHeatingPlanerCard extends HTMLElement {
     this._watchKey = null;
     this._deferredRender = false;
     this._pendingProgram = null; // {group, at}
+    this._pendingActiveProgram = null; // {group, at}
     this._pendingBoost = null; // {value, at}
     this._presetBeforeBoost = null;
     this._compact = false;
@@ -620,6 +621,35 @@ class SmartHeatingPlanerCard extends HTMLElement {
     try {
       await this._call("select", "select_option", { entity_id: editGroup, option: active });
     } catch (err) {
+      this._showError(err);
+    }
+  }
+
+  _displayedActiveProgram() {
+    const id = this._entities.activeGroup;
+    const real = id && this._hass.states[id]?.state;
+    const p = this._pendingActiveProgram;
+    if (p) {
+      if (real === p.group || Date.now() - p.at > PROGRAM_TIMEOUT_MS) {
+        this._pendingActiveProgram = null;
+        if (real !== p.group) this._message = { text: tr("err.program_unconfirmed", { group: p.group }), error: true };
+      } else return { group: p.group, pending: true };
+    }
+    return { group: real, pending: false };
+  }
+
+  async _activateProgram(group) {
+    const active = this._displayedActiveProgram().group;
+    if (active === group || !this._entities.activeGroup) return;
+    this._pendingActiveProgram = { group, at: Date.now() };
+    this._message = null;
+    this._render();
+    clearTimeout(this._activeProgramTimer);
+    this._activeProgramTimer = setTimeout(() => this._render(), PROGRAM_TIMEOUT_MS + 100);
+    try {
+      await this._call("select", "select_option", { entity_id: this._entities.activeGroup, option: group });
+    } catch (err) {
+      this._pendingActiveProgram = null;
       this._showError(err);
     }
   }
@@ -1137,6 +1167,7 @@ class SmartHeatingPlanerCard extends HTMLElement {
       case "target-up": return this._changeTarget(1);
       case "hvac": return this._setHvacMode(value);
       case "program": return this._selectProgram(value);
+      case "active-program": return this._activateProgram(value);
       case "edit-active": return this._editActiveProgram();
       case "day":
         this._day = value;
@@ -1593,18 +1624,18 @@ class SmartHeatingPlanerCard extends HTMLElement {
     const options = active.attributes.options || [];
     const edit = editGroup && this._hass.states[editGroup]?.state;
     const shown = this._displayedProgram();
+    const activeShown = this._displayedActiveProgram();
+    const editOnly = !!(this._entities.profile.controls && editGroup);
+    const chips = (action, selected, pending) => options.map((o) =>
+      `<button class="chip ${selected === o ? "on" : ""} ${pending && selected === o ? "pending" : ""}" data-action="${action}" data-value="${esc(o)}">${esc(o)}</button>`,
+    ).join("");
     const mismatch = !shown.pending && edit && edit !== active.state;
     return `
       <div class="programs">
-        <span class="label">${tr("ui.program")}</span>
-        ${options
-          .map(
-            (o) =>
-              `<button class="chip ${shown.group === o ? "on" : ""} ${shown.pending && shown.group === o ? "pending" : ""}" data-action="program" data-value="${esc(o)}">${esc(o)}</button>`,
-          )
-          .join("")}
+        <span class="label">${tr(editOnly ? "ui.program_to_edit" : "ui.program")}</span>${chips("program", shown.group, shown.pending)}
         ${shown.pending ? `<span class="hint">${tr("ui.transferring")}</span>` : ""}
       </div>
+      ${editOnly ? `<div class="programs"><span class="label">${tr("ui.program_active")}</span>${chips("active-program", activeShown.group, activeShown.pending)}${activeShown.pending ? `<span class="hint">${tr("ui.transferring")}</span>` : ""}</div>` : ""}
       ${
         mismatch
           ? `<div class="msg error">${esc(tr("ui.program_mismatch", { edit, active: active.state }))}
