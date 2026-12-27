@@ -86,6 +86,7 @@
   "ui.entity_missing": "Entity {entity} not found.",
   "ui.details": "Details",
   "ui.device_settings": "Device settings",
+  "ui.device_settings_short": "Settings",
   "ui.device_model": "Model",
   "ui.device_firmware": "Firmware",
   "ui.device_no_settings": "No device-specific settings are available.",

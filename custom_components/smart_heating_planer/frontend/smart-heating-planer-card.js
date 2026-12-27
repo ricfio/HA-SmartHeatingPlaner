@@ -1214,7 +1214,7 @@ class SmartHeatingPlanerCard extends HTMLElement {
     const st = this._hass.states[this._config.entity];
     const html = st
       ? `${STYLE}<ha-card class="${this._compact ? "compact" : ""}">${this._renderThermostat(st)}${
-          this._compact ? this._renderMessage() : this._renderPlanner() + this._renderTPWGZBA() + this._renderConditions() + this._renderCouplingsSection()
+          this._compact ? this._renderMessage() : this._renderPlanner() + this._renderConditions() + this._renderCouplingsSection()
         }</ha-card>`
       : `${STYLE}<ha-card><div class="warn">${esc(tr("ui.entity_missing", { entity: this._config.entity }))}</div></ha-card>`;
     // Don't rebuild an unchanged card (the thermostat often reports several times per second)
@@ -1241,7 +1241,7 @@ class SmartHeatingPlanerCard extends HTMLElement {
           ${this._entities.coupled ? `<ha-icon class="link-icon" icon="mdi:link-variant" title="${esc(this._couplingTooltip())}"></ha-icon>` : ""}
         </button>
         <div class="head-actions">
-          <button class="settings" data-action="device-settings" title="${esc(tr("ui.device_settings"))}" aria-label="${esc(tr("ui.device_settings"))}"><ha-icon icon="mdi:tune-variant"></ha-icon></button>
+          <button class="settings" data-action="device-settings" title="${esc(tr("ui.device_settings"))}" aria-label="${esc(tr("ui.device_settings"))}"><ha-icon icon="mdi:tune-variant"></ha-icon><span>${esc(tr("ui.device_settings_short"))}</span></button>
           <span class="badge ${esc(action || st.state)}">${esc(ACTION_KEYS.includes(action) ? tr(`action.${action}`) : unavailable ? tr("ui.unreachable") : st.state)}</span>
         </div>
       </div>
@@ -1683,7 +1683,7 @@ const STYLE = `<style>
   .title ha-icon { color: var(--state-climate-heat-color, #ff8100); }
   .title .link-icon { --mdc-icon-size: 16px; color: var(--secondary-text-color); margin-left: -4px; }
   .head-actions { display: flex; align-items: center; gap: 6px; }
-  .settings { width: 40px; height: 40px; border-radius: 50%; color: var(--secondary-text-color); }
+  .settings { min-height: 40px; padding: 0 10px; border-radius: 20px; color: var(--secondary-text-color); display: inline-flex; align-items: center; gap: 5px; }
   .settings:active { background: var(--secondary-background-color); }
   .badge { font-size: .85rem; padding: 4px 12px; border-radius: 999px; background: var(--secondary-background-color); color: var(--secondary-text-color); white-space: nowrap; }
   .badge.heating, .badge.preheating { background: rgba(255,129,0,.18); color: var(--state-climate-heat-color, #ff8100); }
