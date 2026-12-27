@@ -105,6 +105,8 @@
   "ui.plan_until_midnight_short": "{temp} °C until midnight",
   "ui.no_schedule_entities": "No weekly schedule entities (text.*_weekly_schedule_*) found for this thermostat.",
   "ui.weekly_schedule": "Weekly schedule",
+  "ui.edit_schedule": "Edit schedule",
+  "ui.finish_editing": "Finish editing",
   "ui.tp_wgzba": "TP-WGZBA settings",
   "ui.tp_current_values": "Current values",
   "ui.tp_selected_temperature": "Temperature used by thermostat",

@@ -223,6 +223,7 @@ class SmartHeatingPlanerCard extends HTMLElement {
     this._conditionsOpen = false;
     this._couplingsOpen = false;
     this._plannerOpen = true;
+    this._plannerEditing = false;
     this.shadowRoot.addEventListener("click", (ev) => this._onClick(ev));
     // Don't re-render while a finger is on the card – otherwise the button is replaced
     // between touch and release and the tap is lost
@@ -717,7 +718,11 @@ class SmartHeatingPlanerCard extends HTMLElement {
     }
   }
 
-  _openPlanner() {}
+  _openPlanner() {
+    this._plannerOpen = true;
+    this._plannerEditing = false;
+    this._render();
+  }
 
   // ---------- Bedingungen ----------
 
@@ -1103,6 +1108,7 @@ class SmartHeatingPlanerCard extends HTMLElement {
 
   _discard() {
     this._drafts = {};
+    this._plannerEditing = false;
     this._message = null;
     this._render();
   }
@@ -1132,6 +1138,7 @@ class SmartHeatingPlanerCard extends HTMLElement {
       this._showError(err, false);
     }
     this._saving = false;
+    this._plannerEditing = false;
     this._render();
   }
 
@@ -1209,6 +1216,7 @@ class SmartHeatingPlanerCard extends HTMLElement {
       case "device-settings": return this._openDeviceSettings();
       case "toggle-conditions": this._conditionsOpen = !this._conditionsOpen; return this._render();
       case "toggle-groups": this._couplingsOpen = !this._couplingsOpen; return this._render();
+      case "edit-schedule": this._plannerEditing = !this._plannerEditing; return this._render();
       case "toggle-schedule":
         if (this._dirtyDays().length && this._plannerOpen && !confirm(tr("confirm.close_dialog"))) return;
         this._plannerOpen = !this._plannerOpen;
@@ -1327,7 +1335,7 @@ class SmartHeatingPlanerCard extends HTMLElement {
       ? `<span class="cond-active" title="${esc(tr("ui.condition_active", { when: this._ruleSummary(activeRule).when }))}"><ha-icon icon="mdi:auto-mode"></ha-icon></span>`
       : "<span></span>";
     const activeProgram = this._displayedActiveProgram().group;
-    const programButton = activeProgram ? `<button class="active-program-badge" data-action="active-program-dialog" title="${esc(tr("ui.program_active"))}"><ha-icon icon="mdi:calendar-clock"></ha-icon><span>${esc(activeProgram)}</span></button>` : "<span></span>";
+    const programButton = activeProgram ? `<button class="active-program-badge" data-action="open-planner" title="${esc(tr("ui.open_schedule"))}" aria-label="${esc(tr("ui.open_schedule"))}"><ha-icon icon="mdi:calendar-clock"></ha-icon><b>${esc(activeProgram)}</b></button>` : "<span></span>";
     if (!b && !activeRule) return plan || activeProgram ? `<div class="foot">${programButton}<div class="plan-now">${plan}</div><span></span></div>` : "";
     if (!b) return `<div class="foot">${programButton}<div class="plan-now">${plan}</div>${indicator}</div>`;
     // Only lock if the boost entity itself is gone – the thermostat may still report "unknown"
@@ -1371,7 +1379,7 @@ class SmartHeatingPlanerCard extends HTMLElement {
     if (!Object.keys(e.days).length) {
       return `<div class="warn">${esc(tr("ui.no_schedule_entities"))}</div>${this._renderMessage()}`;
     }
-    const plannerHeader = `<div class="collapsible-header ${this._plannerOpen ? "open" : ""}" data-action="toggle-schedule"><span>${esc(tr("ui.weekly_schedule"))}</span><ha-icon icon="mdi:chevron-${this._plannerOpen ? "up" : "down"}"></ha-icon></div>`;
+    const plannerHeader = `<div class="collapsible-header ${this._plannerOpen ? "open" : ""}"><span data-action="toggle-schedule">${esc(tr("ui.weekly_schedule"))}</span><div class="planner-actions"><button class="planner-edit" data-action="edit-schedule" title="${esc(tr(this._plannerEditing ? "ui.finish_editing" : "ui.edit_schedule"))}"><ha-icon icon="mdi:${this._plannerEditing ? "check" : "pencil"}"></ha-icon></button><ha-icon data-action="toggle-schedule" icon="mdi:chevron-${this._plannerOpen ? "up" : "down"}"></ha-icon></div></div>`;
     if (!this._plannerOpen) return plannerHeader;
     const today = JS_DAY[new Date().getDay()];
     const slots = this._slots(this._day);
@@ -1634,6 +1642,7 @@ class SmartHeatingPlanerCard extends HTMLElement {
     const { activeGroup, editGroup } = this._entities;
     const active = activeGroup && this._hass.states[activeGroup];
     if (!active) return "";
+    if (!this._plannerEditing) return "";
     const options = active.attributes.options || [];
     const edit = editGroup && this._hass.states[editGroup]?.state;
     const shown = this._displayedProgram();
@@ -1677,6 +1686,10 @@ class SmartHeatingPlanerCard extends HTMLElement {
   }
 
   _renderSlot(s, i, slots) {
+    if (!this._plannerEditing) {
+      const end = i + 1 < slots.length ? toHHMM(slots[i + 1].t) : "24:00";
+      return `<div class="slot readonly"><span class="swatch" style="background:${tempColor(s.temp)}"></span><div class="time"><span class="fixed">${toHHMM(s.t)}</span><span class="until">${esc(tr("ui.until", { time: end }))}</span></div><span class="temp">${fmtTemp(s.temp)}°</span></div>`;
+    }
     const end = i + 1 < slots.length ? toHHMM(slots[i + 1].t) : "24:00";
     return `
       <div class="slot">
@@ -1768,6 +1781,8 @@ const STYLE = `<style>
   .section-title { margin-top: 8px; padding-top: 12px; border-top: 1px solid var(--divider-color); font-weight: 500; font-size: 1.05rem; }
   .collapsible-header { margin-top: 8px; padding: 12px 4px; border-top: 1px solid var(--divider-color); display: flex; align-items: center; justify-content: space-between; font-weight: 500; font-size: 1.05rem; cursor: pointer; }
   .collapsible-header ha-icon { color: var(--secondary-text-color); --mdc-icon-size: 22px; }
+  .planner-actions { display: flex; align-items: center; gap: 4px; }
+  .planner-edit { width: 40px; height: 40px; border-radius: 50%; color: var(--secondary-text-color); }
   .programs { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .programs .label { color: var(--secondary-text-color); margin-right: 4px; }
   .program-select { min-height: 40px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--divider-color); background: var(--secondary-background-color); color: inherit; font: inherit; color-scheme: light dark; }
