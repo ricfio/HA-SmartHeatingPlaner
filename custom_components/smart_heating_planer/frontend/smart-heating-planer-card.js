@@ -1097,6 +1097,15 @@ class SmartHeatingPlanerCard extends HTMLElement {
     );
   }
 
+  _openDeviceSettings() {
+    if (this._deviceDialog || !this._hass) return;
+    const dialog = document.createElement("smart-heating-planer-device-dialog");
+    dialog.setup(this, this._hass);
+    dialog.addEventListener("shp-device-closed", () => (this._deviceDialog = null));
+    this._deviceDialog = dialog;
+    document.body.appendChild(dialog);
+  }
+
   // ---------- Events ----------
 
   _onClick(ev) {
@@ -1137,6 +1146,7 @@ class SmartHeatingPlanerCard extends HTMLElement {
       case "discard": return this._discard();
       case "save": return this._save();
       case "more-info": return this._moreInfo();
+      case "device-settings": return this._openDeviceSettings();
       case "boost": return this._toggleBoost();
       case "open-planner": return this._openPlanner();
       case "dismiss":
@@ -1213,7 +1223,10 @@ class SmartHeatingPlanerCard extends HTMLElement {
           <span>${esc(name)}</span>
           ${this._entities.coupled ? `<ha-icon class="link-icon" icon="mdi:link-variant" title="${esc(this._couplingTooltip())}"></ha-icon>` : ""}
         </button>
-        <span class="badge ${esc(action || st.state)}">${esc(ACTION_KEYS.includes(action) ? tr(`action.${action}`) : unavailable ? tr("ui.unreachable") : st.state)}</span>
+        <div class="head-actions">
+          <button class="settings" data-action="device-settings" title="${esc(tr("ui.device_settings"))}" aria-label="${esc(tr("ui.device_settings"))}"><ha-icon icon="mdi:tune-variant"></ha-icon></button>
+          <span class="badge ${esc(action || st.state)}">${esc(ACTION_KEYS.includes(action) ? tr(`action.${action}`) : unavailable ? tr("ui.unreachable") : st.state)}</span>
+        </div>
       </div>
       <div class="thermo">
         <button class="round" data-action="target-down" ${isOff || unavailable ? "disabled" : ""} aria-label="${tr("ui.colder")}">
@@ -1646,6 +1659,9 @@ const STYLE = `<style>
   .title { display: flex; align-items: center; gap: 10px; font-size: 1.2rem; font-weight: 500; padding: 4px 0; text-align: left; }
   .title ha-icon { color: var(--state-climate-heat-color, #ff8100); }
   .title .link-icon { --mdc-icon-size: 16px; color: var(--secondary-text-color); margin-left: -4px; }
+  .head-actions { display: flex; align-items: center; gap: 6px; }
+  .settings { width: 40px; height: 40px; border-radius: 50%; color: var(--secondary-text-color); }
+  .settings:active { background: var(--secondary-background-color); }
   .badge { font-size: .85rem; padding: 4px 12px; border-radius: 999px; background: var(--secondary-background-color); color: var(--secondary-text-color); white-space: nowrap; }
   .badge.heating, .badge.preheating { background: rgba(255,129,0,.18); color: var(--state-climate-heat-color, #ff8100); }
   .thermo { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 0; }
@@ -1907,6 +1923,45 @@ class SmartHeatingPlanerDialog extends HTMLElement {
   }
 }
 
+class SmartHeatingPlanerDeviceDialog extends HTMLElement {
+  setup(card, hass) {
+    this._card = card;
+    this._hass = hass;
+  }
+
+  set hass(hass) {
+    this._hass = hass;
+    if (this._card) {
+      this._card._hass = hass;
+      this._card._entities = this._card._findEntities();
+      this._renderContent();
+    }
+  }
+
+  connectedCallback() {
+    const root = this.attachShadow({ mode: "open" });
+    root.innerHTML = `${DIALOG_STYLE}<div class="backdrop"></div><div class="panel" role="dialog" aria-modal="true" aria-label="${esc(tr("ui.device_settings"))}"><div class="bar"><span>${esc(tr("ui.device_settings"))}</span><button class="close" aria-label="${esc(tr("ui.close"))}"><ha-icon icon="mdi:close"></ha-icon></button></div><div class="content"></div></div>`;
+    root.querySelector(".backdrop").addEventListener("click", () => this.close());
+    root.querySelector(".close").addEventListener("click", () => this.close());
+    root.querySelector(".content").addEventListener("click", (ev) => this._card?._onClick(ev));
+    root.querySelector(".content").addEventListener("change", (ev) => this._card?._onChange(ev));
+    this._renderContent();
+  }
+
+  _renderContent() {
+    if (!this.shadowRoot || !this._card) return;
+    const state = this._hass.states[this._card._config.entity];
+    const model = this._card._entities?.members?.[0]?.model || "Unknown";
+    const firmware = Object.values(this._hass.states).find((s) => s.entity_id?.startsWith("update.") && s.attributes?.device_class === "firmware");
+    this.shadowRoot.querySelector(".content").innerHTML = `<div class="device-summary"><span>${esc(tr("ui.device_model"))}</span><strong>${esc(model)}</strong>${firmware ? `<span>${esc(tr("ui.device_firmware"))}</span><strong>${esc(firmware.attributes.installed_version || firmware.state)}</strong>` : ""}</div>${this._card._renderTPWGZBA() || `<div class="warn">${esc(tr("ui.device_no_settings"))}</div>`}`;
+  }
+
+  close() {
+    this.remove();
+    this.dispatchEvent(new CustomEvent("shp-device-closed"));
+  }
+}
+
 const DIALOG_STYLE = `<style>
   :host { position: fixed; inset: 0; z-index: 9; display: flex; align-items: center; justify-content: center; }
   .backdrop { position: absolute; inset: 0; background: rgba(0, 0, 0, .55); animation: shp-fade .15s ease-out; }
@@ -1917,6 +1972,9 @@ const DIALOG_STYLE = `<style>
     background: inherit; font-weight: 500; font-size: 1.05rem; }
   .close { width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; border: none; background: none; color: inherit; cursor: pointer; }
   .close ha-icon { --mdc-icon-size: 26px; }
+  .content { padding: 0 16px 16px; }
+  .device-summary { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; padding: 12px 0; color: var(--secondary-text-color); }
+  .device-summary strong { color: var(--primary-text-color); font-weight: 500; }
   @media (max-width: 600px) { .panel { width: 100%; height: 100%; max-height: none; border-radius: 0; } }
   @keyframes shp-fade { from { opacity: 0; } }
   @keyframes shp-up { from { transform: translateY(24px); opacity: 0; } }
@@ -1926,6 +1984,7 @@ if (!customElements.get("smart-heating-planer-card")) {
   customElements.define("smart-heating-planer-card", SmartHeatingPlanerCard);
   customElements.define("smart-heating-planer-compact-card", SmartHeatingPlanerCompactCard);
   customElements.define("smart-heating-planer-dialog", SmartHeatingPlanerDialog);
+  customElements.define("smart-heating-planer-device-dialog", SmartHeatingPlanerDeviceDialog);
   customElements.define("smart-heating-planer-card-editor", SmartHeatingPlanerCardEditor);
   // The card picker has no hass yet: use the browser language, create entries only after loading
   window.customCards = window.customCards || [];
