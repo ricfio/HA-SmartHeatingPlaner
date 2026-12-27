@@ -158,6 +158,7 @@
   "ui.program": "Program",
   "ui.program_to_edit": "Program to edit",
   "ui.program_active": "Active program",
+  "ui.tp_active_program": "Active program",
   "ui.transferring": "transferring …",
   "ui.program_mismatch": "Program {edit} is shown, but program {active} is active.",
   "ui.show_active_program": "Show active program",

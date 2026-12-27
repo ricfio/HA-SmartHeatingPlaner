@@ -440,18 +440,21 @@ class SmartHeatingPlanerCard extends HTMLElement {
       return `<div class="device-row"><span>${esc(label)}</span>${control}</div>`;
     }).join("");
     const source = c.temperature_sensor_select && states[c.temperature_sensor_select]?.state;
+    const activeProgram = m.activeGroup && states[m.activeGroup]?.state;
     const climate = states[m.climate]?.attributes || {};
     const selected = Number(climate.current_temperature);
     const local = Number(c.local_temperature && states[c.local_temperature]?.state);
     const remote = Number(c.external_temperature_input && states[c.external_temperature_input]?.state);
     const readonlyKeys = ["open_window_detected"];
+    if (activeProgram != null) readonlyKeys.unshift("active_program");
     if (!isNaN(selected)) readonlyKeys.unshift("selected_temperature");
     // Avoid showing the same measurement twice. The raw local/remote value is
     // shown only when it differs from the temperature currently used by HVAC.
     if (!isNaN(local) && (isNaN(selected) || Math.abs(local - selected) > 0.05)) readonlyKeys.push("local_temperature");
     if (!isNaN(remote) && (isNaN(selected) || Math.abs(remote - selected) > 0.05)) readonlyKeys.push("external_temperature_input");
     if (c.ntc_temperature && states[c.ntc_temperature] && !["unknown", "unavailable", "not_connected"].includes(states[c.ntc_temperature].state)) readonlyKeys.push("ntc_temperature");
-    const readonly = readonlyKeys.filter((key) => key === "selected_temperature" || (c[key] && states[c[key]])).map((key) => {
+    const readonly = readonlyKeys.filter((key) => key === "selected_temperature" || key === "active_program" || (c[key] && states[c[key]])).map((key) => {
+      if (key === "active_program") return `<div class="device-row readonly"><span>${esc(tr("ui.tp_active_program"))}</span><span>${esc(activeProgram)}</span></div>`;
       if (key === "selected_temperature") return `<div class="device-row readonly"><span>${esc(tr("ui.tp_selected_temperature"))}</span><span>${esc(climate.current_temperature)} °C${source ? ` · ${esc(source)}` : ""}</span></div>`;
       const st = states[c[key]], a = st.attributes || {};
       return `<div class="device-row readonly"><span>${esc(readonlyLabels[key] ? tr(readonlyLabels[key]) : a.friendly_name || key.replaceAll("_", " "))}</span><span>${esc(st.state)}${a.unit_of_measurement ? ` ${esc(a.unit_of_measurement)}` : ""}</span></div>`;
@@ -1210,6 +1213,7 @@ class SmartHeatingPlanerCard extends HTMLElement {
 
   _onChange(ev) {
     const el = ev.target;
+    if (el.dataset.action === "active-program-select") return this._activateProgram(el.value);
     if (el.dataset.action === "device-number" || el.dataset.action === "device-select") {
       return this._setDeviceControl(el.dataset.entity, el.value);
     }
@@ -1631,11 +1635,11 @@ class SmartHeatingPlanerCard extends HTMLElement {
     ).join("");
     const mismatch = !shown.pending && edit && edit !== active.state;
     return `
+      ${editOnly ? `<div class="programs"><span class="label">${tr("ui.program_active")}</span><select class="program-select" data-action="active-program-select" aria-label="${esc(tr("ui.program_active"))}">${options.map((o) => `<option value="${esc(o)}" ${activeShown.group === o ? "selected" : ""}>${esc(o)}</option>`).join("")}</select>${activeShown.pending ? `<span class="hint">${tr("ui.transferring")}</span>` : ""}</div>` : ""}
       <div class="programs">
         <span class="label">${tr(editOnly ? "ui.program_to_edit" : "ui.program")}</span>${chips("program", shown.group, shown.pending)}
         ${shown.pending ? `<span class="hint">${tr("ui.transferring")}</span>` : ""}
       </div>
-      ${editOnly ? `<div class="programs"><span class="label">${tr("ui.program_active")}</span>${chips("active-program", activeShown.group, activeShown.pending)}${activeShown.pending ? `<span class="hint">${tr("ui.transferring")}</span>` : ""}</div>` : ""}
       ${
         mismatch
           ? `<div class="msg error">${esc(tr("ui.program_mismatch", { edit, active: active.state }))}
@@ -1753,6 +1757,7 @@ const STYLE = `<style>
   .collapsible-header ha-icon { color: var(--secondary-text-color); --mdc-icon-size: 22px; }
   .programs { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .programs .label { color: var(--secondary-text-color); margin-right: 4px; }
+  .program-select { min-height: 40px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--divider-color); background: var(--secondary-background-color); color: inherit; font: inherit; color-scheme: light dark; }
   .chip { min-height: 40px; min-width: 48px; padding: 0 14px; border-radius: 999px; background: var(--secondary-background-color); }
   .chip.on { background: var(--primary-color); color: var(--text-primary-color, #fff); }
   .chip.pending { animation: shp-pulse 1s ease-in-out infinite; }
