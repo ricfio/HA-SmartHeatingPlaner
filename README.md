@@ -100,7 +100,7 @@ The card needs a thermostat connected via **Zigbee2MQTT** that provides its week
 |---|---|---|---|---|---|
 | SONOFF | TRV-ZBT (thermostat head) | 12 | 5–30 °C | ✅ | **tested** |
 | SONOFF | TRV-ZBL | 12 | 5–30 °C | ✅ | same Zigbee2MQTT converter as TRV-ZBT, not tested |
-| SONOFF | TP-WGZBA (wall thermostat) | 12 | 5–30 °C | ✅ | same format as TRV-ZBT, not tested |
+| SONOFF | TP-WGZBA (wall thermostat) | 12 | 5–30 °C | ✅ | same format as TRV-ZBT |
 | SONOFF | TRVZB | 6 | 4–35 °C | – | compatible per Zigbee2MQTT converter, not tested |
 | Bosch | BTH-RA (radiator thermostat II) | 10 | 5–30 °C | – | compatible per Zigbee2MQTT converter, not tested |
 
@@ -156,7 +156,9 @@ The card reads the schedule from the thermostat's text entities, e.g.:
 00:00/18 07:00/21 13:00/20 18:00/21 22:00/19
 ```
 
-From 00:00 18 °C applies, from 07:00 21 °C and so on; the last value applies until midnight. On save, the card writes each changed day back with `text.set_value`. For the SONOFF TRV-ZBT the day is padded to 12 entries by repeating the last switching point, which is also how the thermostat reports its schedule itself. With several programs, the card switches `schedule_active_group` and `schedule_group_to_edit` at the same time when changing the program, so the displayed and saved schedule always belongs to the active program.
+From 00:00 18 °C applies, from 07:00 21 °C and so on; the last value applies until midnight. On save, the card writes each changed day back with `text.set_value`. For 12-slot thermostats the day is padded by repeating the last switching point, which is also how the thermostat reports its schedule itself. On the SONOFF TP-WGZBA, changing the selected program changes `schedule_group_to_edit` without changing `schedule_active_group`, so an inactive program can be edited safely.
+
+For TP-WGZBA firmware 4104, verify the midnight transition on the real device: the setpoint must remain the temperature of the `00:00` slot and must not fall back to the frost-protection temperature.
 
 ## Automations
 

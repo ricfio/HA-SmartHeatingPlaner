@@ -47,7 +47,9 @@ La card richiede un termostato collegato tramite Zigbee2MQTT che esponga le enti
 | SONOFF | TRVZB | 6 | 4–35 °C | – |
 | Bosch | BTH-RA | 10 | 5–30 °C | – |
 
-Il supporto TP-WGZBA usa lo stesso formato di programma del TRV-ZBT, ma deve essere verificato sul termostato reale.
+Il supporto TP-WGZBA usa lo stesso formato di programma del TRV-ZBT. La card mostra inoltre le impostazioni disponibili del dispositivo: isteresi, sorgente della temperatura, temperatura antigelo, calibrazione, blocco bambini e finestra aperta. I valori non esposti dal dispositivo non vengono mostrati.
+
+Sul TP-WGZBA il programma scelto nella card viene assegnato a `schedule_group_to_edit` senza modificare `schedule_active_group`. È quindi possibile modificare il programma 1, 2 o 3 senza attivarlo.
 
 ## Requisiti
 
@@ -78,7 +80,7 @@ La card individua automaticamente le entity del programma e dei programmi 1–3 
 
 Al salvataggio, ogni giorno modificato viene scritto con `text.set_value`. Per i termostati che richiedono 12 fasce, l'ultima fascia viene ripetuta fino a raggiungere il numero previsto dal dispositivo.
 
-Per il TP-WGZBA firmware 4100 è necessario verificare sul dispositivo reale il passaggio di mezzanotte: sono stati segnalati casi in cui il setpoint scende temporaneamente alla temperatura antigelo.
+Per il TP-WGZBA firmware 4104 è necessario verificare sul dispositivo reale il passaggio di mezzanotte. Il test deve controllare che il setpoint resti quello della fascia `00:00` e non scenda alla temperatura antigelo.
 
 ## Licenza
 
