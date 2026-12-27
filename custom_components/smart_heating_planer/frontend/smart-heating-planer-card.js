@@ -719,7 +719,7 @@ class SmartHeatingPlanerCard extends HTMLElement {
   }
 
   _openPlanner() {
-    this._plannerOpen = true;
+    this._plannerOpen = !this._plannerOpen;
     this._plannerEditing = false;
     this._render();
   }
@@ -1335,7 +1335,7 @@ class SmartHeatingPlanerCard extends HTMLElement {
       ? `<span class="cond-active" title="${esc(tr("ui.condition_active", { when: this._ruleSummary(activeRule).when }))}"><ha-icon icon="mdi:auto-mode"></ha-icon></span>`
       : "<span></span>";
     const activeProgram = this._displayedActiveProgram().group;
-    const programButton = activeProgram ? `<button class="active-program-badge" data-action="open-planner" title="${esc(tr("ui.open_schedule"))}" aria-label="${esc(tr("ui.open_schedule"))}"><ha-icon icon="mdi:calendar-clock"></ha-icon><b>${esc(activeProgram)}</b></button>` : "<span></span>";
+    const programButton = activeProgram ? `<div class="program-footer-control"><button class="program-icon" data-action="open-planner" title="${esc(tr("ui.open_schedule"))}" aria-label="${esc(tr("ui.open_schedule"))}"><ha-icon icon="mdi:calendar-clock"></ha-icon></button><button class="program-number" data-action="active-program-dialog" title="${esc(tr("ui.program_active"))}" aria-label="${esc(tr("ui.program_active"))}">${esc(activeProgram)}</button></div>` : "<span></span>";
     if (!b && !activeRule) return plan || activeProgram ? `<div class="foot">${programButton}<div class="plan-now">${plan}</div><span></span></div>` : "";
     if (!b) return `<div class="foot">${programButton}<div class="plan-now">${plan}</div>${indicator}</div>`;
     // Only lock if the boost entity itself is gone – the thermostat may still report "unknown"
@@ -1379,7 +1379,7 @@ class SmartHeatingPlanerCard extends HTMLElement {
     if (!Object.keys(e.days).length) {
       return `<div class="warn">${esc(tr("ui.no_schedule_entities"))}</div>${this._renderMessage()}`;
     }
-    const plannerHeader = `<div class="collapsible-header ${this._plannerOpen ? "open" : ""}"><span data-action="toggle-schedule">${esc(tr("ui.weekly_schedule"))}</span><div class="planner-actions"><button class="planner-edit" data-action="edit-schedule" title="${esc(tr(this._plannerEditing ? "ui.finish_editing" : "ui.edit_schedule"))}"><ha-icon icon="mdi:${this._plannerEditing ? "check" : "pencil"}"></ha-icon></button><ha-icon data-action="toggle-schedule" icon="mdi:chevron-${this._plannerOpen ? "up" : "down"}"></ha-icon></div></div>`;
+    const plannerHeader = `<div class="collapsible-header ${this._plannerOpen ? "open" : ""}" data-action="toggle-schedule"><span>${esc(tr("ui.weekly_schedule"))}</span><ha-icon icon="mdi:chevron-${this._plannerOpen ? "up" : "down"}"></ha-icon></div>`;
     if (!this._plannerOpen) return plannerHeader;
     const today = JS_DAY[new Date().getDay()];
     const slots = this._slots(this._day);
@@ -1642,18 +1642,18 @@ class SmartHeatingPlanerCard extends HTMLElement {
     const { activeGroup, editGroup } = this._entities;
     const active = activeGroup && this._hass.states[activeGroup];
     if (!active) return "";
-    if (!this._plannerEditing) return "";
     const options = active.attributes.options || [];
     const edit = editGroup && this._hass.states[editGroup]?.state;
     const shown = this._displayedProgram();
     const editOnly = !!(this._entities.profile.controls && editGroup);
     const chips = (action, selected, pending) => options.map((o) =>
-      `<button class="chip ${selected === o ? "on" : ""} ${pending && selected === o ? "pending" : ""}" data-action="${action}" data-value="${esc(o)}">${esc(o)}</button>`,
+      `<button class="chip ${selected === o ? "on" : ""} ${pending && selected === o ? "pending" : ""}" data-action="${action}" data-value="${esc(o)}" ${this._plannerEditing ? "" : "disabled"}>${esc(o)}</button>`,
     ).join("");
     const mismatch = !shown.pending && edit && edit !== active.state;
     return `
       <div class="programs">
         <span class="label">${tr(editOnly ? "ui.program_to_edit" : "ui.program")}</span>${chips("program", shown.group, shown.pending)}
+        <button class="planner-edit" data-action="edit-schedule" title="${esc(tr(this._plannerEditing ? "ui.finish_editing" : "ui.edit_schedule"))}"><ha-icon icon="mdi:${this._plannerEditing ? "check" : "pencil"}"></ha-icon></button>
         ${shown.pending ? `<span class="hint">${tr("ui.transferring")}</span>` : ""}
       </div>
       ${
@@ -1774,6 +1774,12 @@ const STYLE = `<style>
   .boost.pending { animation: shp-pulse 1s ease-in-out infinite; }
   .active-program-badge { justify-self: start; min-height: 40px; padding: 0 10px; border-radius: 999px; display: inline-flex; align-items: center; gap: 5px; background: var(--secondary-background-color); color: var(--secondary-text-color); font-weight: 500; }
   .active-program-badge ha-icon { --mdc-icon-size: 19px; }
+  .program-footer-control { justify-self: start; display: inline-flex; align-items: center; gap: 4px; }
+  .program-icon { width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; color: var(--primary-text-color); }
+  .program-icon:active, .program-number:active { background: var(--secondary-background-color); }
+  .program-icon ha-icon { --mdc-icon-size: 26px; }
+  .program-number { min-width: 36px; height: 40px; padding: 0 8px; border-radius: 12px; color: var(--secondary-text-color); font-weight: 600; font-size: 1.05rem; }
+  .programs .planner-edit { margin-left: auto; }
   .boost:active:not(:disabled) { transform: scale(.92); }
   .target.tap { border-radius: var(--shp-radius); padding: 6px 0; }
   .target.tap:active { background: var(--secondary-background-color); }
