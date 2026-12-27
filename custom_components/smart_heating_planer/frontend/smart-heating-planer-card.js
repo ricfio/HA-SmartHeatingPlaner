@@ -219,6 +219,8 @@ class SmartHeatingPlanerCard extends HTMLElement {
     this._couplingDraft = null;
     this._couplingMessage = null;
     this._couplingBusy = false;
+    this._conditionsOpen = false;
+    this._couplingsOpen = false;
     this.shadowRoot.addEventListener("click", (ev) => this._onClick(ev));
     // Don't re-render while a finger is on the card – otherwise the button is replaced
     // between touch and release and the tap is lost
@@ -1147,6 +1149,8 @@ class SmartHeatingPlanerCard extends HTMLElement {
       case "save": return this._save();
       case "more-info": return this._moreInfo();
       case "device-settings": return this._openDeviceSettings();
+      case "toggle-conditions": this._conditionsOpen = !this._conditionsOpen; return this._render();
+      case "toggle-groups": this._couplingsOpen = !this._couplingsOpen; return this._render();
       case "boost": return this._toggleBoost();
       case "open-planner": return this._openPlanner();
       case "dismiss":
@@ -1348,6 +1352,9 @@ class SmartHeatingPlanerCard extends HTMLElement {
 
   _renderConditions() {
     if (this._rules === null) return "";
+    if (!this._conditionsOpen) {
+      return `<div class="collapsible-header" data-action="toggle-conditions"><span>${esc(tr("ui.conditions"))}</span><ha-icon icon="mdi:chevron-down"></ha-icon></div>`;
+    }
     const rules = this._myRules();
     const d = this._ruleDraft;
     const msg = this._condMessage
@@ -1355,7 +1362,7 @@ class SmartHeatingPlanerCard extends HTMLElement {
       : "";
     const hasOffRules = (this._rules || []).some((r) => r.mode === "off");
     return `
-      <div class="section-title">${tr("ui.conditions")}</div>
+      <div class="collapsible-header open" data-action="toggle-conditions"><span>${esc(tr("ui.conditions"))}</span><ha-icon icon="mdi:chevron-up"></ha-icon></div>
       ${hasOffRules ? this._renderOverride() : ""}
       ${
         rules.length
@@ -1487,12 +1494,15 @@ class SmartHeatingPlanerCard extends HTMLElement {
 
   _renderCouplingsSection() {
     if (this._couplings === null) return "";
+    if (!this._couplingsOpen) {
+      return `<div class="collapsible-header" data-action="toggle-groups"><span>${esc(tr("ui.groups"))}</span><ha-icon icon="mdi:chevron-down"></ha-icon></div>`;
+    }
     const d = this._couplingDraft;
     const msg = this._couplingMessage
       ? `<div class="msg ${this._couplingMessage.error ? "error" : ""}">${esc(this._couplingMessage.text)}</div>`
       : "";
     return `
-      <div class="section-title">${tr("ui.groups")}</div>
+      <div class="collapsible-header open" data-action="toggle-groups"><span>${esc(tr("ui.groups"))}</span><ha-icon icon="mdi:chevron-up"></ha-icon></div>
       ${
         this._couplings.length
           ? `<div class="rules">${this._couplings.map((c) => this._renderCoupling(c)).join("")}</div>`
@@ -1688,6 +1698,8 @@ const STYLE = `<style>
   .target.tap:active { background: var(--secondary-background-color); }
   .hint-icon { --mdc-icon-size: 16px; vertical-align: -2px; margin-left: 4px; opacity: .8; }
   .section-title { margin-top: 8px; padding-top: 12px; border-top: 1px solid var(--divider-color); font-weight: 500; font-size: 1.05rem; }
+  .collapsible-header { margin-top: 8px; padding: 12px 4px; border-top: 1px solid var(--divider-color); display: flex; align-items: center; justify-content: space-between; font-weight: 500; font-size: 1.05rem; cursor: pointer; }
+  .collapsible-header ha-icon { color: var(--secondary-text-color); --mdc-icon-size: 22px; }
   .programs { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .programs .label { color: var(--secondary-text-color); margin-right: 4px; }
   .chip { min-height: 40px; min-width: 48px; padding: 0 14px; border-radius: 999px; background: var(--secondary-background-color); }
