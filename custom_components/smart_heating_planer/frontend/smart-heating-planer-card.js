@@ -221,6 +221,7 @@ class SmartHeatingPlanerCard extends HTMLElement {
     this._couplingBusy = false;
     this._conditionsOpen = false;
     this._couplingsOpen = false;
+    this._plannerOpen = true;
     this.shadowRoot.addEventListener("click", (ev) => this._onClick(ev));
     // Don't re-render while a finger is on the card – otherwise the button is replaced
     // between touch and release and the tap is lost
@@ -1164,6 +1165,10 @@ class SmartHeatingPlanerCard extends HTMLElement {
       case "device-settings": return this._openDeviceSettings();
       case "toggle-conditions": this._conditionsOpen = !this._conditionsOpen; return this._render();
       case "toggle-groups": this._couplingsOpen = !this._couplingsOpen; return this._render();
+      case "toggle-schedule":
+        if (this._dirtyDays().length && this._plannerOpen && !confirm(tr("confirm.close_dialog"))) return;
+        this._plannerOpen = !this._plannerOpen;
+        return this._render();
       case "boost": return this._toggleBoost();
       case "open-planner": return this._openPlanner();
       case "dismiss":
@@ -1322,13 +1327,15 @@ class SmartHeatingPlanerCard extends HTMLElement {
     if (!Object.keys(e.days).length) {
       return `<div class="warn">${esc(tr("ui.no_schedule_entities"))}</div>${this._renderMessage()}`;
     }
+    const plannerHeader = `<div class="collapsible-header ${this._plannerOpen ? "open" : ""}" data-action="toggle-schedule"><span>${esc(tr("ui.weekly_schedule"))}</span><ha-icon icon="mdi:chevron-${this._plannerOpen ? "up" : "down"}"></ha-icon></div>`;
+    if (!this._plannerOpen) return plannerHeader;
     const today = JS_DAY[new Date().getDay()];
     const slots = this._slots(this._day);
     const dirty = this._dirtyDays();
     const dayLong = DAYS.find((d) => d.key === this._day).long;
 
     return `
-      <div class="section-title">${tr("ui.weekly_schedule")}</div>
+      ${plannerHeader}
       ${this._renderPrograms()}
       <div class="days">
         ${DAYS.map(
