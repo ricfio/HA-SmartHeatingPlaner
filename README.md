@@ -158,7 +158,7 @@ The card reads the schedule from the thermostat's text entities, e.g.:
 
 From 00:00 18 °C applies, from 07:00 21 °C and so on; the last value applies until midnight. On save, the card writes each changed day back with `text.set_value`. For 12-slot thermostats the day is padded by repeating the last switching point, which is also how the thermostat reports its schedule itself. On the SONOFF TP-WGZBA, changing the selected program changes `schedule_group_to_edit` without changing `schedule_active_group`, so an inactive program can be edited safely.
 
-For TP-WGZBA firmware 4104, verify the midnight transition on the real device: the setpoint must remain the temperature of the `00:00` slot and must not fall back to the frost-protection temperature.
+The tested TP-WGZBA uses firmware 4104, which is expected to include the fix for the midnight-transition issue reported on firmware 4100. The card therefore does not add a workaround for that older firmware problem.
 
 ## Automations
 

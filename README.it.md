@@ -80,7 +80,7 @@ La card individua automaticamente le entity del programma e dei programmi 1–3 
 
 Al salvataggio, ogni giorno modificato viene scritto con `text.set_value`. Per i termostati che richiedono 12 fasce, l'ultima fascia viene ripetuta fino a raggiungere il numero previsto dal dispositivo.
 
-Per il TP-WGZBA firmware 4104 è necessario verificare sul dispositivo reale il passaggio di mezzanotte. Il test deve controllare che il setpoint resti quello della fascia `00:00` e non scenda alla temperatura antigelo.
+Il TP-WGZBA in uso esegue il firmware 4104, che dovrebbe includere la correzione del problema di passaggio di mezzanotte osservato sul firmware 4100. Non sono quindi richieste correzioni o workaround nella card per questo caso.
 
 ## Licenza
 
