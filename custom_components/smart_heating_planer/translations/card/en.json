@@ -104,6 +104,7 @@
   "ui.weekly_schedule": "Weekly schedule",
   "ui.tp_wgzba": "TP-WGZBA settings",
   "ui.tp_current_values": "Current values",
+  "ui.tp_selected_temperature": "Temperature used by thermostat",
   "ui.tp_hysteresis_high": "Heating stop hysteresis",
   "ui.tp_hysteresis_low": "Heating start hysteresis",
   "ui.tp_temperature_source": "Temperature source",

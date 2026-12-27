@@ -437,7 +437,20 @@ class SmartHeatingPlanerCard extends HTMLElement {
       else control = `<button class="toggle ${st.state === "on" ? "on" : ""}" data-action="device-switch" data-entity="${id}" role="switch" aria-checked="${st.state === "on"}"><i></i></button>`;
       return `<div class="device-row"><span>${esc(label)}</span>${control}</div>`;
     }).join("");
-    const readonly = ["local_temperature", "external_temperature_input", "ntc_temperature", "open_window_detected"].filter((key) => c[key] && states[c[key]]).map((key) => {
+    const source = c.temperature_sensor_select && states[c.temperature_sensor_select]?.state;
+    const climate = states[m.climate]?.attributes || {};
+    const selected = Number(climate.current_temperature);
+    const local = Number(c.local_temperature && states[c.local_temperature]?.state);
+    const remote = Number(c.external_temperature_input && states[c.external_temperature_input]?.state);
+    const readonlyKeys = ["open_window_detected"];
+    if (!isNaN(selected)) readonlyKeys.unshift("selected_temperature");
+    // Avoid showing the same measurement twice. The raw local/remote value is
+    // shown only when it differs from the temperature currently used by HVAC.
+    if (!isNaN(local) && (isNaN(selected) || Math.abs(local - selected) > 0.05)) readonlyKeys.push("local_temperature");
+    if (!isNaN(remote) && (isNaN(selected) || Math.abs(remote - selected) > 0.05)) readonlyKeys.push("external_temperature_input");
+    if (c.ntc_temperature && states[c.ntc_temperature] && !["unknown", "unavailable", "not_connected"].includes(states[c.ntc_temperature].state)) readonlyKeys.push("ntc_temperature");
+    const readonly = readonlyKeys.filter((key) => key === "selected_temperature" || (c[key] && states[c[key]])).map((key) => {
+      if (key === "selected_temperature") return `<div class="device-row readonly"><span>${esc(tr("ui.tp_selected_temperature"))}</span><span>${esc(climate.current_temperature)} °C${source ? ` · ${esc(source)}` : ""}</span></div>`;
       const st = states[c[key]], a = st.attributes || {};
       return `<div class="device-row readonly"><span>${esc(readonlyLabels[key] ? tr(readonlyLabels[key]) : a.friendly_name || key.replaceAll("_", " "))}</span><span>${esc(st.state)}${a.unit_of_measurement ? ` ${esc(a.unit_of_measurement)}` : ""}</span></div>`;
     }).join("");
