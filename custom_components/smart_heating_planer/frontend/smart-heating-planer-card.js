@@ -538,7 +538,8 @@ class SmartHeatingPlanerCard extends HTMLElement {
     const edit = editGroup && this._hass.states[editGroup]?.state;
     const p = this._pendingProgram;
     if (p) {
-      const confirmed = active === p.group && (!editGroup || edit === p.group);
+      const editOnly = !!(this._entities.profile.controls && editGroup);
+      const confirmed = editOnly ? edit === p.group : active === p.group && (!editGroup || edit === p.group);
       if (confirmed || Date.now() - p.at > PROGRAM_TIMEOUT_MS) {
         this._pendingProgram = null;
         if (!confirmed) this._message = { text: tr("err.program_unconfirmed", { group: p.group }), error: true };
@@ -547,7 +548,7 @@ class SmartHeatingPlanerCard extends HTMLElement {
         return { group: p.group, pending: true };
       }
     }
-    return { group: active, pending: false };
+    return { group: this._entities.profile.controls && editGroup ? edit : active, pending: false };
   }
 
   async _selectProgram(group) {
@@ -561,10 +562,11 @@ class SmartHeatingPlanerCard extends HTMLElement {
     this._programTimer = setTimeout(() => this._render(), PROGRAM_TIMEOUT_MS + 100);
     const { activeGroup, editGroup } = this._entities;
     try {
-      // Beide Befehle gleichzeitig, damit sie im selben Aufwach-Fenster des Thermostats ankommen
-      await Promise.all(
-        [activeGroup, editGroup].filter(Boolean).map((id) => this._call("select", "select_option", { entity_id: id, option: group })),
-      );
+      const editOnly = !!(this._entities.profile.controls && editGroup);
+      const ids = editOnly ? [editGroup] : [activeGroup, editGroup];
+      // TP-WGZBA: select the schedule to edit without activating it.
+      // Other models retain the historical behavior and update both selectors.
+      await Promise.all(ids.filter(Boolean).map((id) => this._call("select", "select_option", { entity_id: id, option: group })));
     } catch (err) {
       this._pendingProgram = null;
       this._showError(err);
