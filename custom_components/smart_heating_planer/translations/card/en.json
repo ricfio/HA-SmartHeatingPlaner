@@ -101,6 +101,8 @@
   "ui.boost_start": "Start boost",
   "ui.plan_until": "Scheduled {temp} °C until {time}, then {next} °C",
   "ui.plan_until_midnight": "Scheduled {temp} °C until midnight",
+  "ui.plan_until_short": "{temp} °C until {time}, then {next} °C",
+  "ui.plan_until_midnight_short": "{temp} °C until midnight",
   "ui.no_schedule_entities": "No weekly schedule entities (text.*_weekly_schedule_*) found for this thermostat.",
   "ui.weekly_schedule": "Weekly schedule",
   "ui.tp_wgzba": "TP-WGZBA settings",

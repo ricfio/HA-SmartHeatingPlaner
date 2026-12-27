@@ -458,7 +458,8 @@ class SmartHeatingPlanerCard extends HTMLElement {
       const st = states[c[key]], a = st.attributes || {};
       return `<div class="device-row readonly"><span>${esc(readonlyLabels[key] ? tr(readonlyLabels[key]) : a.friendly_name || key.replaceAll("_", " "))}</span><span>${esc(st.state)}${a.unit_of_measurement ? ` ${esc(a.unit_of_measurement)}` : ""}</span></div>`;
     }).join("");
-    return rows || readonly ? `<div class="section-title">${esc(tr("ui.tp_wgzba"))}</div><div class="device-controls">${rows}${readonly ? `<div class="ed-label">${esc(tr("ui.tp_current_values"))}</div>${readonly}` : ""}</div>` : "";
+    const activeControl = activeState ? `<div class="device-setting"><label>${esc(tr("ui.tp_active_program"))}</label><select class="field" data-action="active-program-select" aria-label="${esc(tr("ui.tp_active_program"))}">${(activeState.attributes.options || ["1", "2", "3"]).map((o) => `<option value="${esc(o)}" ${o === activeProgram ? "selected" : ""}>${esc(o)}</option>`).join("")}</select></div>` : "";
+    return rows || readonly || activeControl ? `<div class="section-title">${esc(tr("ui.tp_wgzba"))}</div><div class="device-controls">${activeControl}${rows}${readonly ? `<div class="ed-label">${esc(tr("ui.tp_current_values"))}</div>${readonly}` : ""}</div>` : "";
   }
 
   // Boost depends on the thermostat: switch (Moes, Bosch …), select "temporary mode" (Sonoff) or preset "boost"
@@ -1154,6 +1155,15 @@ class SmartHeatingPlanerCard extends HTMLElement {
     document.body.appendChild(dialog);
   }
 
+  _openProgramPicker() {
+    if (this._programDialog || !this._hass) return;
+    const dialog = document.createElement("smart-heating-planer-program-dialog");
+    dialog.setup(this, this._hass);
+    dialog.addEventListener("shp-program-closed", () => (this._programDialog = null));
+    this._programDialog = dialog;
+    document.body.appendChild(dialog);
+  }
+
   // ---------- Events ----------
 
   _onClick(ev) {
@@ -1170,6 +1180,7 @@ class SmartHeatingPlanerCard extends HTMLElement {
       case "hvac": return this._setHvacMode(value);
       case "program": return this._selectProgram(value);
       case "active-program": return this._activateProgram(value);
+      case "active-program-dialog": return this._openProgramPicker();
       case "edit-active": return this._editActiveProgram();
       case "day":
         this._day = value;
@@ -1300,12 +1311,7 @@ class SmartHeatingPlanerCard extends HTMLElement {
       </div>
       <div class="modes">
         ${modes.map((m) => {
-          if (m !== "auto" || !this._entities.profile.controls || !this._entities.activeGroup) {
-            return `<button class="mode ${st.state === m ? "on" : ""}" data-action="hvac" data-value="${m}"><ha-icon icon="${HVAC_ICONS[m]}"></ha-icon>${tr(`hvac.${m}`)}</button>`;
-          }
-          const activeState = this._hass.states[this._entities.activeGroup];
-          const active = this._displayedActiveProgram();
-          return `<div class="mode-wrap"><button class="mode ${st.state === m ? "on" : ""}" data-action="hvac" data-value="${m}"><ha-icon icon="${HVAC_ICONS[m]}"></ha-icon>${tr(`hvac.${m}`)}</button><select class="mode-select ${st.state === m ? "on" : ""}" data-action="active-program-select" aria-label="${esc(tr("ui.tp_active_program"))}">${(activeState?.attributes?.options || ["1", "2", "3"]).map((o) => `<option value="${esc(o)}" ${active.group === o ? "selected" : ""}>${esc(o)}</option>`).join("")}</select></div>`;
+          return `<button class="mode ${st.state === m ? "on" : ""}" data-action="hvac" data-value="${m}"><ha-icon icon="${HVAC_ICONS[m]}"></ha-icon>${tr(`hvac.${m}`)}</button>`;
         }).join("")}
       </div>
       ${this._renderFoot(st, now)}
@@ -1320,8 +1326,10 @@ class SmartHeatingPlanerCard extends HTMLElement {
     const indicator = activeRule
       ? `<span class="cond-active" title="${esc(tr("ui.condition_active", { when: this._ruleSummary(activeRule).when }))}"><ha-icon icon="mdi:auto-mode"></ha-icon></span>`
       : "<span></span>";
-    if (!b && !activeRule) return plan ? `<div class="plan-now">${plan}</div>` : "";
-    if (!b) return `<div class="foot">${indicator}<div class="plan-now">${plan}</div><span></span></div>`;
+    const activeProgram = this._displayedActiveProgram().group;
+    const programButton = activeProgram ? `<button class="active-program-badge" data-action="active-program-dialog" title="${esc(tr("ui.program_active"))}"><ha-icon icon="mdi:calendar-clock"></ha-icon><span>${esc(activeProgram)}</span></button>` : "<span></span>";
+    if (!b && !activeRule) return plan || activeProgram ? `<div class="foot">${programButton}<div class="plan-now">${plan}</div><span></span></div>` : "";
+    if (!b) return `<div class="foot">${programButton}<div class="plan-now">${plan}</div>${indicator}</div>`;
     // Only lock if the boost entity itself is gone – the thermostat may still report "unknown"
     const unavailable = this._hass.states[b.id]?.state === "unavailable";
     const shown = this._displayedBoost();
@@ -1329,7 +1337,7 @@ class SmartHeatingPlanerCard extends HTMLElement {
     const left = cd && Number(cd.state) > 0 ? `${cd.state} ${cd.attributes.unit_of_measurement || ""}`.trim() : "";
     return `
       <div class="foot">
-        ${indicator}
+        ${programButton}
         <div class="plan-now">${plan}</div>
         <button class="boost ${shown.on ? "on" : ""} ${shown.pending ? "pending" : ""}" data-action="boost"
           aria-pressed="${shown.on}" title="${shown.on ? tr("ui.boost_stop") : tr("ui.boost_start")}" ${unavailable ? "disabled" : ""}>
@@ -1354,8 +1362,8 @@ class SmartHeatingPlanerCard extends HTMLElement {
     let i = slots.length - 1;
     while (i > 0 && slots[i].t > mins) i--;
     const next = slots[i + 1];
-    if (next) return tr("ui.plan_until", { temp: fmtTemp(slots[i].temp), time: toHHMM(next.t), next: fmtTemp(next.temp) });
-    return tr("ui.plan_until_midnight", { temp: fmtTemp(slots[i].temp) });
+    if (next) return tr("ui.plan_until_short", { temp: fmtTemp(slots[i].temp), time: toHHMM(next.t), next: fmtTemp(next.temp) });
+    return tr("ui.plan_until_midnight_short", { temp: fmtTemp(slots[i].temp) });
   }
 
   _renderPlanner() {
@@ -1629,14 +1637,12 @@ class SmartHeatingPlanerCard extends HTMLElement {
     const options = active.attributes.options || [];
     const edit = editGroup && this._hass.states[editGroup]?.state;
     const shown = this._displayedProgram();
-    const activeShown = this._displayedActiveProgram();
     const editOnly = !!(this._entities.profile.controls && editGroup);
     const chips = (action, selected, pending) => options.map((o) =>
       `<button class="chip ${selected === o ? "on" : ""} ${pending && selected === o ? "pending" : ""}" data-action="${action}" data-value="${esc(o)}">${esc(o)}</button>`,
     ).join("");
     const mismatch = !shown.pending && edit && edit !== active.state;
     return `
-      ${editOnly ? `<div class="programs"><span class="label">${tr("ui.program_active")}</span><select class="program-select" data-action="active-program-select" aria-label="${esc(tr("ui.program_active"))}">${options.map((o) => `<option value="${esc(o)}" ${activeShown.group === o ? "selected" : ""}>${esc(o)}</option>`).join("")}</select>${activeShown.pending ? `<span class="hint">${tr("ui.transferring")}</span>` : ""}</div>` : ""}
       <div class="programs">
         <span class="label">${tr(editOnly ? "ui.program_to_edit" : "ui.program")}</span>${chips("program", shown.group, shown.pending)}
         ${shown.pending ? `<span class="hint">${tr("ui.transferring")}</span>` : ""}
@@ -1753,6 +1759,8 @@ const STYLE = `<style>
   .boost.on { color: var(--shp-boost-on-color, #ff5a1f); background: rgba(255, 90, 31, .16); }
   .boost.on ha-icon { filter: drop-shadow(0 0 6px rgba(255, 90, 31, .7)); }
   .boost.pending { animation: shp-pulse 1s ease-in-out infinite; }
+  .active-program-badge { justify-self: start; min-height: 40px; padding: 0 10px; border-radius: 999px; display: inline-flex; align-items: center; gap: 5px; background: var(--secondary-background-color); color: var(--secondary-text-color); font-weight: 500; }
+  .active-program-badge ha-icon { --mdc-icon-size: 19px; }
   .boost:active:not(:disabled) { transform: scale(.92); }
   .target.tap { border-radius: var(--shp-radius); padding: 6px 0; }
   .target.tap:active { background: var(--secondary-background-color); }
@@ -2036,6 +2044,22 @@ class SmartHeatingPlanerDeviceDialog extends HTMLElement {
   }
 }
 
+class SmartHeatingPlanerProgramDialog extends HTMLElement {
+  setup(card, hass) { this._card = card; this._hass = hass; }
+  connectedCallback() {
+    const root = this.attachShadow({ mode: "open" });
+    const id = this._card._entities.activeGroup;
+    const state = id && this._hass.states[id];
+    const active = this._card._displayedActiveProgram().group;
+    const options = state?.attributes?.options || ["1", "2", "3"];
+    root.innerHTML = `${DIALOG_STYLE}<div class="backdrop"></div><div class="panel program-picker" role="dialog" aria-modal="true"><div class="bar"><span>${esc(tr("ui.program_active"))}</span><button class="close" aria-label="${esc(tr("ui.close"))}"><ha-icon icon="mdi:close"></ha-icon></button></div><div class="picker-options">${options.map((o) => `<button class="chip ${active === o ? "on" : ""}" data-program="${esc(o)}">${esc(o)}</button>`).join("")}</div></div>`;
+    root.querySelector(".backdrop").addEventListener("click", () => this.close());
+    root.querySelector(".close").addEventListener("click", () => this.close());
+    root.querySelectorAll("[data-program]").forEach((el) => el.addEventListener("click", async () => { await this._card._activateProgram(el.dataset.program); this.close(); }));
+  }
+  close() { this.remove(); this.dispatchEvent(new CustomEvent("shp-program-closed")); }
+}
+
 const DIALOG_STYLE = `<style>
   :host { position: fixed; inset: 0; z-index: 9; display: flex; align-items: center; justify-content: center; }
   .backdrop { position: absolute; inset: 0; background: rgba(0, 0, 0, .55); animation: shp-fade .15s ease-out; }
@@ -2060,6 +2084,7 @@ const DIALOG_STYLE = `<style>
   .device-row .toggle.on i { transform: translateX(20px); }
   .ed-label { font-weight: 500; color: var(--secondary-text-color); font-size: .85rem; text-transform: uppercase; letter-spacing: .04em; }
   .warn { padding: 12px 0; color: var(--secondary-text-color); }
+  .picker-options { display: flex; gap: 10px; padding: 16px; }
   @media (max-width: 600px) { .panel { width: 100%; height: 100%; max-height: none; border-radius: 0; } }
   @keyframes shp-fade { from { opacity: 0; } }
   @keyframes shp-up { from { transform: translateY(24px); opacity: 0; } }
@@ -2070,6 +2095,7 @@ if (!customElements.get("smart-heating-planer-card")) {
   customElements.define("smart-heating-planer-compact-card", SmartHeatingPlanerCompactCard);
   customElements.define("smart-heating-planer-dialog", SmartHeatingPlanerDialog);
   customElements.define("smart-heating-planer-device-dialog", SmartHeatingPlanerDeviceDialog);
+  customElements.define("smart-heating-planer-program-dialog", SmartHeatingPlanerProgramDialog);
   customElements.define("smart-heating-planer-card-editor", SmartHeatingPlanerCardEditor);
   // The card picker has no hass yet: use the browser language, create entries only after loading
   window.customCards = window.customCards || [];

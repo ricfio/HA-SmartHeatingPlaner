@@ -1,4 +1,5 @@
 {
+  "ui.plan_until_short": "{temp} °C fino alle {time}, poi {next} °C", "ui.plan_until_midnight_short": "{temp} °C fino a mezzanotte",
   "ui.program_to_edit": "Programma da modificare", "ui.program_active": "Programma attivo", "ui.tp_active_program": "Programma attivo",
   "day.monday.short": "Lun", "day.monday.long": "Lunedì", "day.tuesday.short": "Mar", "day.tuesday.long": "Martedì", "day.wednesday.short": "Mer", "day.wednesday.long": "Mercoledì", "day.thursday.short": "Gio", "day.thursday.long": "Giovedì", "day.friday.short": "Ven", "day.friday.long": "Venerdì", "day.saturday.short": "Sab", "day.saturday.long": "Sabato", "day.sunday.short": "Dom", "day.sunday.long": "Domenica",
   "hvac.off": "Spento", "hvac.auto": "Programma", "hvac.heat": "Manuale",
