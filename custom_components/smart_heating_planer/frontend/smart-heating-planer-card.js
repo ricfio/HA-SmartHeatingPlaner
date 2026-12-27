@@ -1645,14 +1645,14 @@ class SmartHeatingPlanerCard extends HTMLElement {
     const options = active.attributes.options || [];
     const edit = editGroup && this._hass.states[editGroup]?.state;
     const shown = this._displayedProgram();
-    const editOnly = !!(this._entities.profile.controls && editGroup);
+    const activeProgram = this._displayedActiveProgram().group;
     const chips = (action, selected, pending) => options.map((o) =>
-      `<button class="chip ${selected === o ? "on" : ""} ${pending && selected === o ? "pending" : ""}" data-action="${action}" data-value="${esc(o)}" ${this._plannerEditing ? "" : "disabled"}>${esc(o)}</button>`,
+      `<button class="chip ${selected === o ? "on" : ""} ${o === activeProgram ? "active-reference" : ""} ${pending && selected === o ? "pending" : ""}" data-action="${action}" data-value="${esc(o)}" ${this._plannerEditing ? "" : "disabled"}>${esc(o)}</button>`,
     ).join("");
     const mismatch = !shown.pending && edit && edit !== active.state;
     return `
       <div class="programs">
-        <span class="label">${tr(editOnly ? "ui.program_to_edit" : "ui.program")}</span>${chips("program", shown.group, shown.pending)}
+        ${chips("program", shown.group, shown.pending)}
         <button class="planner-edit" data-action="edit-schedule" title="${esc(tr(this._plannerEditing ? "ui.finish_editing" : "ui.edit_schedule"))}"><ha-icon icon="mdi:${this._plannerEditing ? "check" : "pencil"}"></ha-icon></button>
         ${shown.pending ? `<span class="hint">${tr("ui.transferring")}</span>` : ""}
       </div>
@@ -1781,6 +1781,8 @@ const STYLE = `<style>
   .program-number { width: 40px; height: 40px; padding: 0; border-radius: 50%; background: var(--secondary-background-color); color: var(--secondary-text-color); font-weight: 600; font-size: 1.05rem; }
   .program-number.on { background: var(--primary-color); color: var(--text-primary-color, #fff); }
   .programs .planner-edit { margin-left: auto; }
+  .programs .chip.active-reference { box-shadow: inset 0 0 0 2px var(--primary-color); }
+  .programs .chip.active-reference:not(.on) { color: var(--primary-color); }
   .boost:active:not(:disabled) { transform: scale(.92); }
   .target.tap { border-radius: var(--shp-radius); padding: 6px 0; }
   .target.tap:active { background: var(--secondary-background-color); }
@@ -2074,7 +2076,7 @@ class SmartHeatingPlanerProgramDialog extends HTMLElement {
     const state = id && this._hass.states[id];
     const active = this._card._displayedActiveProgram().group;
     const options = state?.attributes?.options || ["1", "2", "3"];
-    root.innerHTML = `${DIALOG_STYLE}<div class="backdrop"></div><div class="panel program-picker" role="dialog" aria-modal="true"><div class="bar"><span>${esc(tr("ui.program_active"))}</span><button class="close" aria-label="${esc(tr("ui.close"))}"><ha-icon icon="mdi:close"></ha-icon></button></div><div class="picker-options">${options.map((o) => `<button class="chip ${active === o ? "on" : ""}" data-program="${esc(o)}">${esc(o)}</button>`).join("")}</div></div>`;
+    root.innerHTML = `${DIALOG_STYLE}<div class="backdrop"></div><div class="panel program-picker" role="dialog" aria-modal="true"><div class="bar"><span>${esc(tr("ui.program_active"))}</span><button class="close" aria-label="${esc(tr("ui.close"))}"><ha-icon icon="mdi:close"></ha-icon></button></div><div class="picker-content"><div class="picker-title">${esc(tr("ui.choose_active_program"))}</div><div class="picker-options">${options.map((o) => `<button class="program-choice ${active === o ? "selected" : ""}" data-program="${esc(o)}"><span>${esc(o)}</span>${active === o ? '<ha-icon icon="mdi:check"></ha-icon>' : ""}</button>`).join("")}</div></div></div>`;
     root.querySelector(".backdrop").addEventListener("click", () => this.close());
     root.querySelector(".close").addEventListener("click", () => this.close());
     root.querySelectorAll("[data-program]").forEach((el) => el.addEventListener("click", async () => { await this._card._activateProgram(el.dataset.program); this.close(); }));
@@ -2107,6 +2109,11 @@ const DIALOG_STYLE = `<style>
   .ed-label { font-weight: 500; color: var(--secondary-text-color); font-size: .85rem; text-transform: uppercase; letter-spacing: .04em; }
   .warn { padding: 12px 0; color: var(--secondary-text-color); }
   .picker-options { display: flex; gap: 10px; padding: 16px; }
+  .picker-content { padding: 0 16px 18px; }
+  .picker-title { color: var(--secondary-text-color); font-size: .9rem; margin-bottom: 12px; }
+  .program-choice { min-width: 64px; min-height: 48px; padding: 0 14px; border-radius: 14px; border: 1px solid var(--divider-color); background: var(--secondary-background-color); color: var(--primary-text-color); display: inline-flex; align-items: center; justify-content: center; gap: 8px; font: inherit; font-weight: 600; }
+  .program-choice.selected { background: var(--primary-color); border-color: var(--primary-color); color: var(--text-primary-color, #fff); box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary-color) 28%, transparent); }
+  .program-choice ha-icon { --mdc-icon-size: 19px; }
   @media (max-width: 600px) { .panel { width: 100%; height: 100%; max-height: none; border-radius: 0; } }
   @keyframes shp-fade { from { opacity: 0; } }
   @keyframes shp-up { from { transform: translateY(24px); opacity: 0; } }
