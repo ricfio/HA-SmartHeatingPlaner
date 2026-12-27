@@ -2000,6 +2000,17 @@ const DIALOG_STYLE = `<style>
   .content { padding: 0 16px 16px; }
   .device-summary { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; padding: 12px 0; color: var(--secondary-text-color); }
   .device-summary strong { color: var(--primary-text-color); font-weight: 500; }
+  .section-title { margin-top: 8px; padding-top: 12px; border-top: 1px solid var(--divider-color); font-weight: 500; font-size: 1.05rem; }
+  .device-controls { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 14px; background: var(--secondary-background-color); }
+  .device-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; }
+  .device-row .field { max-width: 190px; min-height: 40px; font: inherit; padding: 0 10px; border-radius: 10px; border: 1px solid var(--divider-color); background: var(--card-background-color, var(--ha-card-background)); color: var(--primary-text-color); color-scheme: light dark; }
+  .device-row.readonly { color: var(--secondary-text-color); }
+  .device-row .toggle { position: relative; width: 52px; height: 32px; flex: none; border-radius: 999px; background: var(--disabled-color, #8a8a8a); }
+  .device-row .toggle i { position: absolute; top: 4px; left: 4px; width: 24px; height: 24px; border-radius: 50%; background: #fff; transition: transform .2s; }
+  .device-row .toggle.on { background: var(--primary-color); }
+  .device-row .toggle.on i { transform: translateX(20px); }
+  .ed-label { font-weight: 500; color: var(--secondary-text-color); font-size: .85rem; text-transform: uppercase; letter-spacing: .04em; }
+  .warn { padding: 12px 0; color: var(--secondary-text-color); }
   @media (max-width: 600px) { .panel { width: 100%; height: 100%; max-height: none; border-radius: 0; } }
   @keyframes shp-fade { from { opacity: 0; } }
   @keyframes shp-up { from { transform: translateY(24px); opacity: 0; } }
