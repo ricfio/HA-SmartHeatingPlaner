@@ -366,8 +366,29 @@ class SmartHeatingPlanerCard extends HTMLElement {
         }
       }
     }
+    // Some HA frontend versions do not expose device.model_id to cards. The
+    // TP-WGZBA can still be identified safely by its characteristic controls.
+    if (!model && out.controls.hysteresis_high && out.controls.temperature_sensor_select) {
+      out.model = "TP-WGZBA";
+      Object.assign(profile, PROFILES["TP-WGZBA"]);
+    }
     // Fall back to the name if the entity registry returns nothing
     const objectId = climate.split(".")[1];
+    if (!out.controls.hysteresis_high || !out.controls.temperature_sensor_select) {
+      const controlNames = [
+        "hysteresis_high", "hysteresis_low", "temperature_sensor_select", "frost_protection_temperature",
+        "local_temperature_calibration", "child_lock", "open_window", "open_window_detected",
+        "external_temperature_input", "local_temperature", "ntc_temperature",
+      ];
+      for (const name of controlNames) {
+        const id = Object.keys(hass.states).find((candidate) => candidate.endsWith(`.${objectId}_${name}`));
+        if (id) out.controls[name] = id;
+      }
+    }
+    if (!model && out.controls.hysteresis_high && out.controls.temperature_sensor_select) {
+      out.model = "TP-WGZBA";
+      Object.assign(profile, PROFILES["TP-WGZBA"]);
+    }
     for (const d of DAYS) {
       const guess = `text.${objectId}_weekly_schedule_${d.key}`;
       if (!out.days[d.key] && hass.states[guess]) out.days[d.key] = guess;
