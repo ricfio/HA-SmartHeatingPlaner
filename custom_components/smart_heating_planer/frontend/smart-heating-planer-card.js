@@ -1335,7 +1335,7 @@ class SmartHeatingPlanerCard extends HTMLElement {
       ? `<span class="cond-active" title="${esc(tr("ui.condition_active", { when: this._ruleSummary(activeRule).when }))}"><ha-icon icon="mdi:auto-mode"></ha-icon></span>`
       : "<span></span>";
     const activeProgram = this._displayedActiveProgram().group;
-    const programButton = activeProgram ? `<div class="program-footer-control"><button class="program-icon" data-action="open-planner" title="${esc(tr("ui.open_schedule"))}" aria-label="${esc(tr("ui.open_schedule"))}"><ha-icon icon="mdi:calendar-clock"></ha-icon></button><button class="program-number" data-action="active-program-dialog" title="${esc(tr("ui.program_active"))}" aria-label="${esc(tr("ui.program_active"))}">${esc(activeProgram)}</button></div>` : "<span></span>";
+    const programButton = activeProgram ? `<div class="program-footer-control"><button class="program-icon" data-action="open-planner" title="${esc(tr("ui.open_schedule"))}" aria-label="${esc(tr("ui.open_schedule"))}"><ha-icon icon="mdi:calendar-clock"></ha-icon></button><button class="program-number ${st.state === "auto" ? "on" : ""}" data-action="active-program-dialog" title="${esc(tr("ui.program_active"))}" aria-label="${esc(tr("ui.program_active"))}">${esc(activeProgram)}</button></div>` : "<span></span>";
     if (!b && !activeRule) return plan || activeProgram ? `<div class="foot">${programButton}<div class="plan-now">${plan}</div><span></span></div>` : "";
     if (!b) return `<div class="foot">${programButton}<div class="plan-now">${plan}</div>${indicator}</div>`;
     // Only lock if the boost entity itself is gone – the thermostat may still report "unknown"
@@ -1778,7 +1778,8 @@ const STYLE = `<style>
   .program-icon { width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; color: var(--primary-text-color); }
   .program-icon:active, .program-number:active { background: var(--secondary-background-color); }
   .program-icon ha-icon { --mdc-icon-size: 26px; }
-  .program-number { min-width: 36px; height: 40px; padding: 0 8px; border-radius: 12px; color: var(--secondary-text-color); font-weight: 600; font-size: 1.05rem; }
+  .program-number { width: 40px; height: 40px; padding: 0; border-radius: 50%; background: var(--secondary-background-color); color: var(--secondary-text-color); font-weight: 600; font-size: 1.05rem; }
+  .program-number.on { background: var(--primary-color); color: var(--text-primary-color, #fff); }
   .programs .planner-edit { margin-left: auto; }
   .boost:active:not(:disabled) { transform: scale(.92); }
   .target.tap { border-radius: var(--shp-radius); padding: 6px 0; }
