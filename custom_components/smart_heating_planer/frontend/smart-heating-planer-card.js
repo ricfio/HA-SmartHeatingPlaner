@@ -440,13 +440,13 @@ class SmartHeatingPlanerCard extends HTMLElement {
       return `<div class="device-row"><span>${esc(label)}</span>${control}</div>`;
     }).join("");
     const source = c.temperature_sensor_select && states[c.temperature_sensor_select]?.state;
-    const activeProgram = m.activeGroup && states[m.activeGroup]?.state;
+    const activeState = m.activeGroup && states[m.activeGroup];
+    const activeProgram = activeState?.state;
     const climate = states[m.climate]?.attributes || {};
     const selected = Number(climate.current_temperature);
     const local = Number(c.local_temperature && states[c.local_temperature]?.state);
     const remote = Number(c.external_temperature_input && states[c.external_temperature_input]?.state);
     const readonlyKeys = ["open_window_detected"];
-    if (activeProgram != null) readonlyKeys.unshift("active_program");
     if (!isNaN(selected)) readonlyKeys.unshift("selected_temperature");
     // Avoid showing the same measurement twice. The raw local/remote value is
     // shown only when it differs from the temperature currently used by HVAC.
@@ -454,12 +454,12 @@ class SmartHeatingPlanerCard extends HTMLElement {
     if (!isNaN(remote) && (isNaN(selected) || Math.abs(remote - selected) > 0.05)) readonlyKeys.push("external_temperature_input");
     if (c.ntc_temperature && states[c.ntc_temperature] && !["unknown", "unavailable", "not_connected"].includes(states[c.ntc_temperature].state)) readonlyKeys.push("ntc_temperature");
     const readonly = readonlyKeys.filter((key) => key === "selected_temperature" || key === "active_program" || (c[key] && states[c[key]])).map((key) => {
-      if (key === "active_program") return `<div class="device-row readonly"><span>${esc(tr("ui.tp_active_program"))}</span><span>${esc(activeProgram)}</span></div>`;
       if (key === "selected_temperature") return `<div class="device-row readonly"><span>${esc(tr("ui.tp_selected_temperature"))}</span><span>${esc(climate.current_temperature)} °C${source ? ` · ${esc(source)}` : ""}</span></div>`;
       const st = states[c[key]], a = st.attributes || {};
       return `<div class="device-row readonly"><span>${esc(readonlyLabels[key] ? tr(readonlyLabels[key]) : a.friendly_name || key.replaceAll("_", " "))}</span><span>${esc(st.state)}${a.unit_of_measurement ? ` ${esc(a.unit_of_measurement)}` : ""}</span></div>`;
     }).join("");
-    return rows || readonly ? `<div class="section-title">${esc(tr("ui.tp_wgzba"))}</div><div class="device-controls">${rows}${readonly ? `<div class="ed-label">${esc(tr("ui.tp_current_values"))}</div>${readonly}` : ""}</div>` : "";
+    const activeControl = activeState ? `<div class="device-setting"><label>${esc(tr("ui.tp_active_program"))}</label><select class="field" data-action="active-program-select" aria-label="${esc(tr("ui.tp_active_program"))}">${(activeState.attributes.options || ["1", "2", "3"]).map((o) => `<option value="${esc(o)}" ${o === activeProgram ? "selected" : ""}>${esc(o)}</option>`).join("")}</select></div>` : "";
+    return rows || readonly || activeControl ? `<div class="section-title">${esc(tr("ui.tp_wgzba"))}</div><div class="device-controls">${activeControl}${rows}${readonly ? `<div class="ed-label">${esc(tr("ui.tp_current_values"))}</div>${readonly}` : ""}</div>` : "";
   }
 
   // Boost depends on the thermostat: switch (Moes, Bosch …), select "temporary mode" (Sonoff) or preset "boost"
@@ -1818,6 +1818,7 @@ const STYLE = `<style>
   .editor { display: flex; flex-direction: column; gap: 10px; padding: 12px; border-radius: var(--shp-radius); border: 1px solid var(--primary-color); }
   .device-controls { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: var(--shp-radius); background: var(--secondary-background-color); }
   .device-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; }
+  .device-setting { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 10px; margin-bottom: 4px; border-bottom: 1px solid var(--divider-color); font-weight: 500; }
   .device-row .field { max-width: 190px; min-height: 40px; }
   .device-row.readonly { color: var(--secondary-text-color); }
   .ed-label { font-weight: 500; color: var(--secondary-text-color); font-size: .85rem; text-transform: uppercase; letter-spacing: .04em; }
