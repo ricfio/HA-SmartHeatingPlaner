@@ -107,7 +107,7 @@ const TEMP_STEP = 0.5;
 const PROFILES = {
   "TRV-ZBT": { maxSlots: 12, min: 5, max: 30, pad: true },
   "TRV-ZBL": { maxSlots: 12, min: 5, max: 30, pad: true },
-  "TP-WGZBA": { maxSlots: 12, min: 5, max: 30, pad: true },
+  "TP-WGZBA": { maxSlots: 12, min: 5, max: 30, pad: true, controls: true },
   TRVZB: { maxSlots: 6, min: 4, max: 35, pad: false },
   "BTH-RA": { maxSlots: 10, min: 5, max: 30, pad: false },
 };
@@ -329,7 +329,7 @@ class SmartHeatingPlanerCard extends HTMLElement {
 
   _resolveMember(climate) {
     const hass = this._hass;
-    const out = { climate, days: {}, activeGroup: null, editGroup: null };
+    const out = { climate, days: {}, activeGroup: null, editGroup: null, controls: {} };
     const registry = hass.entities || {};
     const deviceId = registry[climate]?.device_id;
     const model = (deviceId && hass.devices?.[deviceId]?.model_id) || null;
@@ -347,6 +347,23 @@ class SmartHeatingPlanerCard extends HTMLElement {
         else if (/^switch\..*boost/.test(id)) out.boostSwitch = id;
         else if (/^select\..*temporary_mode_mode$/.test(id)) out.boostSelect = id;
         else if (/^sensor\..*boost.*countdown$/.test(id)) out.boostCountdown = id;
+        else if (model === "TP-WGZBA" && /^(number|select|switch|sensor|binary_sensor)\./.test(id)) {
+          const suffix = id.slice(id.indexOf(".") + 1).replace(/^.*?_/, "");
+          const controls = {
+            hysteresis_high: "hysteresis_high",
+            hysteresis_low: "hysteresis_low",
+            temperature_sensor_select: "temperature_sensor_select",
+            frost_protection_temperature: "frost_protection_temperature",
+            local_temperature_calibration: "local_temperature_calibration",
+            child_lock: "child_lock",
+            open_window: "open_window",
+            open_window_detected: "open_window_detected",
+            external_temperature_input: "external_temperature_input",
+            local_temperature: "local_temperature",
+            ntc_temperature: "ntc_temperature",
+          };
+          if (controls[suffix]) out.controls[controls[suffix]] = id;
+        }
       }
     }
     // Fall back to the name if the entity registry returns nothing
@@ -368,6 +385,40 @@ class SmartHeatingPlanerCard extends HTMLElement {
     return out;
   }
 
+  async _setDeviceControl(id, value) {
+    if (!id) return;
+    const domain = id.split(".")[0];
+    try {
+      if (domain === "number") await this._call("number", "set_value", { entity_id: id, value: Number(value) });
+      else if (domain === "select") await this._call("select", "select_option", { entity_id: id, option: value });
+      else if (domain === "switch") await this._call("switch", value ? "turn_on" : "turn_off", { entity_id: id });
+    } catch (err) {
+      this._showError(err);
+    }
+  }
+
+  _renderTPWGZBA() {
+    const m = this._entities.members[0];
+    if (m?.model !== "TP-WGZBA") return "";
+    const c = m.controls || {};
+    const states = this._hass.states;
+    const editable = ["hysteresis_high", "hysteresis_low", "temperature_sensor_select", "frost_protection_temperature", "local_temperature_calibration", "child_lock", "open_window"];
+    const rows = editable.filter((key) => c[key] && states[c[key]]).map((key) => {
+      const id = c[key], st = states[id], a = st.attributes || {}, domain = id.split(".")[0];
+      const label = a.friendly_name || key.replaceAll("_", " ");
+      let control;
+      if (domain === "number") control = `<input class="field" type="number" min="${a.min ?? ""}" max="${a.max ?? ""}" step="${a.step ?? "any"}" value="${esc(st.state)}" data-action="device-number" data-entity="${id}">`;
+      else if (domain === "select") control = `<select class="field" data-action="device-select" data-entity="${id}">${(a.options || []).map((o) => `<option value="${esc(o)}" ${o === st.state ? "selected" : ""}>${esc(o)}</option>`).join("")}</select>`;
+      else control = `<button class="toggle ${st.state === "on" ? "on" : ""}" data-action="device-switch" data-entity="${id}" role="switch" aria-checked="${st.state === "on"}"><i></i></button>`;
+      return `<div class="device-row"><span>${esc(label)}</span>${control}</div>`;
+    }).join("");
+    const readonly = ["local_temperature", "external_temperature_input", "ntc_temperature", "open_window_detected"].filter((key) => c[key] && states[c[key]]).map((key) => {
+      const st = states[c[key]], a = st.attributes || {};
+      return `<div class="device-row readonly"><span>${esc(a.friendly_name || key.replaceAll("_", " "))}</span><span>${esc(st.state)}${a.unit_of_measurement ? ` ${esc(a.unit_of_measurement)}` : ""}</span></div>`;
+    }).join("");
+    return rows || readonly ? `<div class="section-title">TP-WGZBA</div><div class="device-controls">${rows}${readonly ? `<div class="ed-label">${esc(tr("ui.current"))}</div>${readonly}` : ""}</div>` : "";
+  }
+
   // Boost depends on the thermostat: switch (Moes, Bosch …), select "temporary mode" (Sonoff) or preset "boost"
   _resolveBoost(e, isPrimary) {
     const states = this._hass.states;
@@ -386,7 +437,7 @@ class SmartHeatingPlanerCard extends HTMLElement {
 
   _computeWatchKey() {
     const e = this._entities;
-    const memberIds = e.members.flatMap((m) => [m.climate, ...Object.values(m.days), m.activeGroup, m.editGroup, m.boost?.id, m.boostCountdown]);
+    const memberIds = e.members.flatMap((m) => [m.climate, ...Object.values(m.days), m.activeGroup, m.editGroup, m.boost?.id, m.boostCountdown, ...Object.values(m.controls || {})]);
     const ids = [...new Set([e.climate, ...memberIds].filter(Boolean))];
     return ids.map((id) => this._hass.states[id]?.last_updated ?? "-").join("|") + `|${new Date().getMinutes()}|${LANG}`;
   }
@@ -1028,6 +1079,7 @@ class SmartHeatingPlanerCard extends HTMLElement {
     if (!el || el.disabled) return;
     const { action, value } = el.dataset;
     const index = Number(el.dataset.index);
+    if (action === "device-switch") return this._setDeviceControl(el.dataset.entity, this._hass.states[el.dataset.entity]?.state !== "on");
     if (action.startsWith("c-")) return this._onCondClick(action, value);
     if (action.startsWith("g-")) return this._onCouplingClick(action, value);
     switch (action) {
@@ -1070,6 +1122,9 @@ class SmartHeatingPlanerCard extends HTMLElement {
 
   _onChange(ev) {
     const el = ev.target;
+    if (el.dataset.action === "device-number" || el.dataset.action === "device-select") {
+      return this._setDeviceControl(el.dataset.entity, el.value);
+    }
     if (el.dataset.action === "time") this._changeSlotTime(Number(el.dataset.index), el.value);
     else if (el.dataset.action === "c-entity" && this._ruleDraft) {
       this._setDraftEntity(el.value);
@@ -1107,7 +1162,7 @@ class SmartHeatingPlanerCard extends HTMLElement {
     const st = this._hass.states[this._config.entity];
     const html = st
       ? `${STYLE}<ha-card class="${this._compact ? "compact" : ""}">${this._renderThermostat(st)}${
-          this._compact ? this._renderMessage() : this._renderPlanner() + this._renderConditions() + this._renderCouplingsSection()
+          this._compact ? this._renderMessage() : this._renderPlanner() + this._renderTPWGZBA() + this._renderConditions() + this._renderCouplingsSection()
         }</ha-card>`
       : `${STYLE}<ha-card><div class="warn">${esc(tr("ui.entity_missing", { entity: this._config.entity }))}</div></ha-card>`;
     // Don't rebuild an unchanged card (the thermostat often reports several times per second)
@@ -1652,6 +1707,10 @@ const STYLE = `<style>
   .toggle.on i { transform: translateX(20px); }
   button.toggle { padding: 0; margin: 8px 0; }
   .editor { display: flex; flex-direction: column; gap: 10px; padding: 12px; border-radius: var(--shp-radius); border: 1px solid var(--primary-color); }
+  .device-controls { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: var(--shp-radius); background: var(--secondary-background-color); }
+  .device-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; }
+  .device-row .field { max-width: 190px; min-height: 40px; }
+  .device-row.readonly { color: var(--secondary-text-color); }
   .ed-label { font-weight: 500; color: var(--secondary-text-color); font-size: .85rem; text-transform: uppercase; letter-spacing: .04em; }
   .field { font: inherit; font-size: 1rem; min-height: var(--shp-touch); width: 100%; box-sizing: border-box; padding: 0 12px; border-radius: 12px;
     border: 1px solid var(--divider-color); background: var(--card-background-color, var(--ha-card-background)); color: var(--primary-text-color); color-scheme: light dark; }
