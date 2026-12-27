@@ -458,8 +458,7 @@ class SmartHeatingPlanerCard extends HTMLElement {
       const st = states[c[key]], a = st.attributes || {};
       return `<div class="device-row readonly"><span>${esc(readonlyLabels[key] ? tr(readonlyLabels[key]) : a.friendly_name || key.replaceAll("_", " "))}</span><span>${esc(st.state)}${a.unit_of_measurement ? ` ${esc(a.unit_of_measurement)}` : ""}</span></div>`;
     }).join("");
-    const activeControl = activeState ? `<div class="device-setting"><label>${esc(tr("ui.tp_active_program"))}</label><select class="field" data-action="active-program-select" aria-label="${esc(tr("ui.tp_active_program"))}">${(activeState.attributes.options || ["1", "2", "3"]).map((o) => `<option value="${esc(o)}" ${o === activeProgram ? "selected" : ""}>${esc(o)}</option>`).join("")}</select></div>` : "";
-    return rows || readonly || activeControl ? `<div class="section-title">${esc(tr("ui.tp_wgzba"))}</div><div class="device-controls">${activeControl}${rows}${readonly ? `<div class="ed-label">${esc(tr("ui.tp_current_values"))}</div>${readonly}` : ""}</div>` : "";
+    return rows || readonly ? `<div class="section-title">${esc(tr("ui.tp_wgzba"))}</div><div class="device-controls">${rows}${readonly ? `<div class="ed-label">${esc(tr("ui.tp_current_values"))}</div>${readonly}` : ""}</div>` : "";
   }
 
   // Boost depends on the thermostat: switch (Moes, Bosch …), select "temporary mode" (Sonoff) or preset "boost"
@@ -1300,12 +1299,14 @@ class SmartHeatingPlanerCard extends HTMLElement {
         </button>
       </div>
       <div class="modes">
-        ${modes
-          .map(
-            (m) => `<button class="mode ${st.state === m ? "on" : ""}" data-action="hvac" data-value="${m}">
-              <ha-icon icon="${HVAC_ICONS[m]}"></ha-icon>${tr(`hvac.${m}`)}</button>`,
-          )
-          .join("")}
+        ${modes.map((m) => {
+          if (m !== "auto" || !this._entities.profile.controls || !this._entities.activeGroup) {
+            return `<button class="mode ${st.state === m ? "on" : ""}" data-action="hvac" data-value="${m}"><ha-icon icon="${HVAC_ICONS[m]}"></ha-icon>${tr(`hvac.${m}`)}</button>`;
+          }
+          const activeState = this._hass.states[this._entities.activeGroup];
+          const active = this._displayedActiveProgram();
+          return `<div class="mode-wrap"><button class="mode ${st.state === m ? "on" : ""}" data-action="hvac" data-value="${m}"><ha-icon icon="${HVAC_ICONS[m]}"></ha-icon>${tr(`hvac.${m}`)}</button><select class="mode-select ${st.state === m ? "on" : ""}" data-action="active-program-select" aria-label="${esc(tr("ui.tp_active_program"))}">${(activeState?.attributes?.options || ["1", "2", "3"]).map((o) => `<option value="${esc(o)}" ${active.group === o ? "selected" : ""}>${esc(o)}</option>`).join("")}</select></div>`;
+        }).join("")}
       </div>
       ${this._renderFoot(st, now)}
     `;
@@ -1739,6 +1740,10 @@ const STYLE = `<style>
   .current { margin-top: 6px; color: var(--secondary-text-color); }
   .modes { display: grid; grid-template-columns: repeat(auto-fit, minmax(80px, 1fr)); gap: 8px; }
   .mode { min-height: var(--shp-touch); border-radius: var(--shp-radius); background: var(--secondary-background-color); display: flex; align-items: center; justify-content: center; gap: 6px; }
+  .mode-wrap { position: relative; display: flex; min-width: 0; }
+  .mode-wrap .mode { flex: 1; padding-right: 42px; }
+  .mode-select { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); width: 32px; height: 32px; border: 0; border-left: 1px solid var(--divider-color); border-radius: 0 10px 10px 0; background: transparent; color: var(--secondary-text-color); font: inherit; color-scheme: light dark; }
+  .mode-select.on { color: var(--text-primary-color, #fff); border-left-color: rgba(255,255,255,.35); }
   .mode.on { background: var(--primary-color); color: var(--text-primary-color, #fff); }
   .plan-now { text-align: center; font-size: .9rem; color: var(--secondary-text-color); }
   .foot { display: grid; grid-template-columns: minmax(48px, auto) 1fr minmax(48px, auto); align-items: center; gap: 4px; margin: -4px 0 -6px; }
