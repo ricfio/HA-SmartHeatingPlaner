@@ -403,9 +403,11 @@ class SmartHeatingPlanerCard extends HTMLElement {
     const c = m.controls || {};
     const states = this._hass.states;
     const editable = ["hysteresis_high", "hysteresis_low", "temperature_sensor_select", "frost_protection_temperature", "local_temperature_calibration", "child_lock", "open_window"];
+    const labels = { hysteresis_high: "ui.tp_hysteresis_high", hysteresis_low: "ui.tp_hysteresis_low", temperature_sensor_select: "ui.tp_temperature_source", frost_protection_temperature: "ui.tp_frost_temperature", local_temperature_calibration: "ui.tp_calibration", child_lock: "ui.tp_child_lock", open_window: "ui.tp_open_window" };
+    const readonlyLabels = { local_temperature: "ui.tp_local_temperature", external_temperature_input: "ui.tp_remote_temperature", ntc_temperature: "ui.tp_ntc_temperature", open_window_detected: "ui.tp_open_window_detected" };
     const rows = editable.filter((key) => c[key] && states[c[key]]).map((key) => {
       const id = c[key], st = states[id], a = st.attributes || {}, domain = id.split(".")[0];
-      const label = a.friendly_name || key.replaceAll("_", " ");
+      const label = labels[key] ? tr(labels[key]) : a.friendly_name || key.replaceAll("_", " ");
       let control;
       if (domain === "number") control = `<input class="field" type="number" min="${a.min ?? ""}" max="${a.max ?? ""}" step="${a.step ?? "any"}" value="${esc(st.state)}" data-action="device-number" data-entity="${id}">`;
       else if (domain === "select") control = `<select class="field" data-action="device-select" data-entity="${id}">${(a.options || []).map((o) => `<option value="${esc(o)}" ${o === st.state ? "selected" : ""}>${esc(o)}</option>`).join("")}</select>`;
@@ -414,9 +416,9 @@ class SmartHeatingPlanerCard extends HTMLElement {
     }).join("");
     const readonly = ["local_temperature", "external_temperature_input", "ntc_temperature", "open_window_detected"].filter((key) => c[key] && states[c[key]]).map((key) => {
       const st = states[c[key]], a = st.attributes || {};
-      return `<div class="device-row readonly"><span>${esc(a.friendly_name || key.replaceAll("_", " "))}</span><span>${esc(st.state)}${a.unit_of_measurement ? ` ${esc(a.unit_of_measurement)}` : ""}</span></div>`;
+      return `<div class="device-row readonly"><span>${esc(readonlyLabels[key] ? tr(readonlyLabels[key]) : a.friendly_name || key.replaceAll("_", " "))}</span><span>${esc(st.state)}${a.unit_of_measurement ? ` ${esc(a.unit_of_measurement)}` : ""}</span></div>`;
     }).join("");
-    return rows || readonly ? `<div class="section-title">TP-WGZBA</div><div class="device-controls">${rows}${readonly ? `<div class="ed-label">${esc(tr("ui.current"))}</div>${readonly}` : ""}</div>` : "";
+    return rows || readonly ? `<div class="section-title">${esc(tr("ui.tp_wgzba"))}</div><div class="device-controls">${rows}${readonly ? `<div class="ed-label">${esc(tr("ui.tp_current_values"))}</div>${readonly}` : ""}</div>` : "";
   }
 
   // Boost depends on the thermostat: switch (Moes, Bosch …), select "temporary mode" (Sonoff) or preset "boost"
