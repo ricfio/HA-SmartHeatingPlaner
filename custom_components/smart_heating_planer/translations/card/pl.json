@@ -175,6 +175,7 @@
   "ui.weekdays": "Pn–Pt",
   "ui.weekend": "So–Nd",
   "ui.all": "Wszystkie",
+  "ui.all_days": "Wszystkie dni",
   "ui.apply": "Zastosuj",
   "ui.close": "Zamknij",
   "editor.entity": "Termostat",

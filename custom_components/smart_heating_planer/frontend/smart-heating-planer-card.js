@@ -224,6 +224,8 @@ class SmartHeatingPlanerCard extends HTMLElement {
     this._couplingsOpen = false;
     this._plannerOpen = true;
     this._plannerEditing = false;
+    this._scheduleGrouping = { all: false, workdays: false, weekend: false };
+    this._preparedEditSelection = null;
     this.shadowRoot.addEventListener("click", (ev) => this._onClick(ev));
     // Don't re-render while a finger is on the card – otherwise the button is replaced
     // between touch and release and the tap is lost
@@ -541,6 +543,63 @@ class SmartHeatingPlanerCard extends HTMLElement {
     return this._drafts[day].slots;
   }
 
+  _editDays() {
+    return this._scheduleGroups().find((group) => group.includes(this._day)) || [this._day];
+  }
+
+  _editableSlotsForSelection() {
+    const days = this._editDays();
+    const key = days.join(",");
+    if (key !== this._preparedEditSelection || days.some((day) => !this._drafts[day] || this._drafts[day].saved)) {
+      const source = this._slots(days[0]);
+      if (!source) return null;
+      for (const day of days) this._drafts[day] = { slots: cloneSlots(source), saved: false };
+      this._preparedEditSelection = key;
+    }
+    return this._editableSlots(days[0]);
+  }
+
+  _scheduleGroups() {
+    const grouping = this._plannerEditing ? this._scheduleGrouping : this._automaticGrouping();
+    if (grouping.all) return [DAYS.map((d) => d.key)];
+    const groups = [];
+    let workdaysAdded = false;
+    let weekendAdded = false;
+    for (const { key } of DAYS) {
+      if (grouping.workdays && WORKDAYS.includes(key)) {
+        if (!workdaysAdded) groups.push(WORKDAYS);
+        workdaysAdded = true;
+      } else if (grouping.weekend && WEEKEND.includes(key)) {
+        if (!weekendAdded) groups.push(WEEKEND);
+        weekendAdded = true;
+      } else {
+        groups.push([key]);
+      }
+    }
+    return groups;
+  }
+
+  _scheduleSignature(day) {
+    const slots = this._slots(day);
+    return slots ? slots.map((slot) => `${slot.t}/${slot.temp}`).join(" ") : null;
+  }
+
+  _automaticGrouping() {
+    const matches = (days) => {
+      const signatures = days.map((day) => this._scheduleSignature(day));
+      return signatures[0] !== null && signatures.every((signature) => signature === signatures[0]);
+    };
+    if (matches(DAYS.map((d) => d.key))) return { all: true, workdays: false, weekend: false };
+    return { all: false, workdays: matches(WORKDAYS), weekend: matches(WEEKEND) };
+  }
+
+  _dayGroupLabel(days) {
+    if (days.length === DAYS.length) return tr("ui.all_days");
+    if (days.length === WORKDAYS.length && WORKDAYS.every((day, i) => days[i] === day)) return tr("ui.weekdays");
+    if (days.length === WEEKEND.length && WEEKEND.every((day, i) => days[i] === day)) return tr("ui.weekend");
+    return days.map((key) => DAYS.find((d) => d.key === key).short).join(", ");
+  }
+
   _expireSavedDrafts() {
     for (const [day, draft] of Object.entries(this._drafts)) {
       const device = this._deviceSlots(day);
@@ -622,6 +681,7 @@ class SmartHeatingPlanerCard extends HTMLElement {
     if (this._displayedProgram().group === group) return;
     if (this._dirtyDays().length && !confirm(tr("confirm.switch_program"))) return;
     this._drafts = {};
+    this._preparedEditSelection = null;
     this._pendingProgram = { group, at: Date.now() };
     this._message = null;
     this._render();
@@ -645,6 +705,7 @@ class SmartHeatingPlanerCard extends HTMLElement {
     const active = this._hass.states[activeGroup]?.state;
     if (!active || !editGroup) return;
     this._drafts = {};
+    this._preparedEditSelection = null;
     try {
       await this._call("select", "select_option", { entity_id: editGroup, option: active });
     } catch (err) {
@@ -671,7 +732,10 @@ class SmartHeatingPlanerCard extends HTMLElement {
     const at = Date.now();
     const syncSchedule = !!(this._entities.profile.controls && this._entities.editGroup);
     if (syncSchedule && this._dirtyDays().length && !confirm(tr("confirm.switch_program"))) return;
-    if (syncSchedule) this._drafts = {};
+    if (syncSchedule) {
+      this._drafts = {};
+      this._preparedEditSelection = null;
+    }
     this._pendingActiveProgram = { group, at };
     if (syncSchedule) this._pendingProgram = { group, at };
     this._message = null;
@@ -1076,7 +1140,7 @@ class SmartHeatingPlanerCard extends HTMLElement {
   }
 
   _addSlot() {
-    const slots = this._editableSlots(this._day);
+    const slots = this._editableSlotsForSelection();
     if (!slots || slots.length >= this._entities.profile.maxSlots) return;
     // Insert into the largest gap, rounded to 15 minutes
     let best = null;
@@ -1090,28 +1154,33 @@ class SmartHeatingPlanerCard extends HTMLElement {
     }
     let t = best.start + Math.round(best.len / 2 / 15) * 15;
     if (t <= best.start) t = best.start + 15;
-    slots.push({ t, temp: best.temp });
-    slots.sort((a, b) => a.t - b.t);
+    for (const day of this._editDays()) {
+      this._drafts[day].slots.push({ t, temp: best.temp });
+      this._drafts[day].slots.sort((a, b) => a.t - b.t);
+    }
     this._message = null;
     this._render();
   }
 
   _removeSlot(index) {
-    const slots = this._editableSlots(this._day);
+    const slots = this._editableSlotsForSelection();
     if (!slots || index <= 0 || slots.length <= 1) return;
-    slots.splice(index, 1);
+    for (const day of this._editDays()) this._drafts[day].slots.splice(index, 1);
     this._render();
   }
 
   _changeSlotTemp(index, delta) {
-    const slots = this._editableSlots(this._day);
+    const slots = this._editableSlotsForSelection();
     if (!slots || !slots[index]) return;
-    slots[index].temp = clampTemp(slots[index].temp + delta * TEMP_STEP, this._entities.profile);
+    for (const day of this._editDays()) {
+      const target = this._drafts[day].slots[index];
+      target.temp = clampTemp(target.temp + delta * TEMP_STEP, this._entities.profile);
+    }
     this._render();
   }
 
   _changeSlotTime(index, value) {
-    const slots = this._editableSlots(this._day);
+    const slots = this._editableSlotsForSelection();
     const t = toMinutes(value);
     if (!slots || !slots[index] || index === 0) return;
     if (t == null || t === 0) {
@@ -1119,8 +1188,10 @@ class SmartHeatingPlanerCard extends HTMLElement {
     } else if (slots.some((s, i) => i !== index && s.t === t)) {
       this._message = { text: tr("err.slot_exists", { time: toHHMM(t) }), error: true };
     } else {
-      slots[index].t = t;
-      slots.sort((a, b) => a.t - b.t);
+      for (const day of this._editDays()) {
+        this._drafts[day].slots[index].t = t;
+        this._drafts[day].slots.sort((a, b) => a.t - b.t);
+      }
       this._message = null;
     }
     this._render();
@@ -1142,6 +1213,7 @@ class SmartHeatingPlanerCard extends HTMLElement {
 
   _discard() {
     this._drafts = {};
+    this._preparedEditSelection = null;
     this._plannerEditing = false;
     this._message = null;
     this._render();
@@ -1229,6 +1301,24 @@ class SmartHeatingPlanerCard extends HTMLElement {
         this._day = value;
         this._copyOpen = false;
         return this._render();
+      case "view-group":
+        this._day = value;
+        return this._render();
+      case "schedule-grouping":
+        if (!this._plannerEditing) return;
+        if (value === "all") {
+          this._scheduleGrouping.all = !this._scheduleGrouping.all;
+          if (this._scheduleGrouping.all) {
+            this._scheduleGrouping.workdays = false;
+            this._scheduleGrouping.weekend = false;
+          }
+        } else {
+          this._scheduleGrouping.all = false;
+          this._scheduleGrouping[value] = !this._scheduleGrouping[value];
+        }
+        this._preparedEditSelection = null;
+        this._copyOpen = false;
+        return this._render();
       case "temp-down": return this._changeSlotTemp(index, -1);
       case "temp-up": return this._changeSlotTemp(index, 1);
       case "remove": return this._removeSlot(index);
@@ -1252,7 +1342,11 @@ class SmartHeatingPlanerCard extends HTMLElement {
       case "device-settings": return this._openDeviceSettings();
       case "toggle-conditions": this._conditionsOpen = !this._conditionsOpen; return this._render();
       case "toggle-groups": this._couplingsOpen = !this._couplingsOpen; return this._render();
-      case "edit-schedule": this._plannerEditing = !this._plannerEditing; return this._render();
+      case "edit-schedule":
+        if (!this._plannerEditing) this._scheduleGrouping = this._automaticGrouping();
+        this._plannerEditing = !this._plannerEditing;
+        this._preparedEditSelection = null;
+        return this._render();
       case "toggle-schedule":
         if (this._dirtyDays().length && this._plannerOpen && !confirm(tr("confirm.close_dialog"))) return;
         this._plannerOpen = !this._plannerOpen;
@@ -1420,31 +1514,39 @@ class SmartHeatingPlanerCard extends HTMLElement {
     const plannerHeader = `<div class="collapsible-header ${this._plannerOpen ? "open" : ""}"><span data-action="toggle-schedule">${esc(tr("ui.weekly_schedule"))}</span><div class="planner-actions">${this._plannerEditing ? `<button class="planner-edit planner-cancel" data-action="discard" title="${esc(tr("ui.discard"))}" aria-label="${esc(tr("ui.discard"))}"><ha-icon icon="mdi:close"></ha-icon></button>` : ""}<button class="planner-edit" data-action="edit-schedule" title="${esc(tr(this._plannerEditing ? "ui.finish_editing" : "ui.edit_schedule"))}" aria-label="${esc(tr(this._plannerEditing ? "ui.finish_editing" : "ui.edit_schedule"))}"><ha-icon icon="mdi:${this._plannerEditing ? "check" : "pencil"}"></ha-icon></button></div></div>`;
     if (!this._plannerOpen) return "";
     const today = JS_DAY[new Date().getDay()];
-    const slots = this._slots(this._day);
     const dirty = this._dirtyDays();
+    const scheduleGroups = this._scheduleGroups();
+    const selectedDays = scheduleGroups.find((group) => group.includes(this._day)) || [this._day];
+    const selectedDay = selectedDays[0];
+    const slots = this._slots(selectedDay);
+    const selectedLabel = this._dayGroupLabel(selectedDays);
     const dayLong = DAYS.find((d) => d.key === this._day).long;
+    const grouping = this._plannerEditing ? this._scheduleGrouping : this._automaticGrouping();
 
     return `
       ${plannerHeader}
       ${this._renderPrograms()}
-      <div class="days">
-        ${DAYS.map(
-          (d) => `<button class="day ${d.key === this._day ? "on" : ""} ${d.key === today ? "today" : ""}"
-            data-action="day" data-value="${d.key}">${d.short}${this._isDirty(d.key) ? '<i class="dot"></i>' : ""}</button>`,
-        ).join("")}
+      <div class="schedule-grouping">
+        ${[["workdays", "ui.weekdays"], ["weekend", "ui.weekend"], ["all", "ui.all"]].map(([group, label]) => `<button class="chip ${grouping[group] ? "on" : ""}" ${this._plannerEditing ? `data-action="schedule-grouping" data-value="${group}"` : "disabled"} aria-pressed="${grouping[group]}">${esc(tr(label))}</button>`).join("")}
       </div>
       ${
+        scheduleGroups.length > 1 || grouping.all
+          ? `<div class="days ${scheduleGroups.length < 7 ? "group-days" : ""} ${scheduleGroups.length === 6 ? "six-days" : ""}">${scheduleGroups.map((group) => `<button class="day ${group.includes(this._day) ? "on" : ""} ${group.includes(today) ? "today" : ""}" data-action="view-group" data-value="${group[0]}">${esc(this._dayGroupLabel(group))}${group.some((day) => this._isDirty(day)) ? '<i class="dot"></i>' : ""}</button>`).join("")}</div>`
+          : ""
+      }
+      ${
         slots
-          ? `${this._renderTimeline(slots)}
+          ? `${this._renderTimeline(slots, selectedDays)}
              <div class="slots">${slots.map((s, i) => this._renderSlot(s, i, slots)).join("")}</div>
              ${this._plannerEditing ? `<div class="row-actions">
                <button class="ghost" data-action="add" ${slots.length >= e.profile.maxSlots ? "disabled" : ""}>
                  <ha-icon icon="mdi:plus-circle-outline"></ha-icon>${tr("ui.add_slot")}</button>
-               <button class="ghost ${this._copyOpen ? "on" : ""}" data-action="copy-toggle">
+               ${selectedDays.length === 1 ? `<button class="ghost ${this._copyOpen ? "on" : ""}" data-action="copy-toggle">
                  <ha-icon icon="mdi:content-copy"></ha-icon>${esc(tr("ui.copy_day", { day: dayLong }))}</button>
+               ` : ""}
              </div>
-             ${this._copyOpen ? this._renderCopy() : ""}` : ""}`
-          : `<div class="warn">${esc(tr("ui.day_unknown", { day: dayLong }))}</div>`
+             ${this._copyOpen && selectedDays.length === 1 ? this._renderCopy() : ""}` : ""}`
+          : `<div class="warn">${esc(tr("ui.day_unknown", { day: selectedLabel }))}</div>`
       }
       ${this._renderMessage()}
       ${
@@ -1691,8 +1793,8 @@ class SmartHeatingPlanerCard extends HTMLElement {
     `;
   }
 
-  _renderTimeline(slots) {
-    const isToday = this._day === JS_DAY[new Date().getDay()];
+  _renderTimeline(slots, days = [this._day]) {
+    const isToday = days.includes(JS_DAY[new Date().getDay()]);
     const d = new Date();
     const nowPct = ((d.getHours() * 60 + d.getMinutes()) / 1440) * 100;
     const segs = slots
@@ -1854,7 +1956,13 @@ const STYLE = `<style>
   .chip.pending { animation: shp-pulse 1s ease-in-out infinite; }
   @keyframes shp-pulse { 50% { opacity: .55; } }
   .programs .hint { font-size: 13px; color: var(--secondary-text-color); }
+  .schedule-grouping { display: flex; gap: 8px; flex-wrap: wrap; }
+  .schedule-grouping .chip:disabled { opacity: 1; cursor: default; }
   .days { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
+  .days.group-days { grid-template-columns: repeat(auto-fit, minmax(90px, 1fr)); }
+  .days.six-days { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px; }
+  .days.six-days .day { min-width: 0; padding: 0 1px; white-space: nowrap; }
+  .days.six-days .day:last-child { font-size: .64rem; }
   .day { position: relative; min-height: var(--shp-touch); border-radius: 12px; background: var(--secondary-background-color); font-weight: 500; }
   .day.today { box-shadow: inset 0 0 0 2px var(--primary-color); }
   .day.on { background: var(--primary-color); color: var(--text-primary-color, #fff); }

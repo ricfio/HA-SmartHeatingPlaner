@@ -175,6 +175,7 @@
   "ui.weekdays": "Po–Pá",
   "ui.weekend": "So–Ne",
   "ui.all": "Vše",
+  "ui.all_days": "Všechny dny",
   "ui.apply": "Použít",
   "ui.close": "Zavřít",
   "editor.entity": "Termostat",

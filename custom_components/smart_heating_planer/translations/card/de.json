@@ -173,6 +173,7 @@
   "ui.weekdays": "Mo–Fr",
   "ui.weekend": "Sa–So",
   "ui.all": "Alle",
+  "ui.all_days": "Alle Tage",
   "ui.apply": "Übernehmen",
   "ui.close": "Schließen",
   "editor.entity": "Thermostat",

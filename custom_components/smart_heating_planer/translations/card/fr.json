@@ -173,6 +173,7 @@
   "ui.weekdays": "Lun–Ven",
   "ui.weekend": "Sam–Dim",
   "ui.all": "Tous",
+  "ui.all_days": "Tous les jours",
   "ui.apply": "Appliquer",
   "ui.close": "Fermer",
   "editor.entity": "Thermostat",
