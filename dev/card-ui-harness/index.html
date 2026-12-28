@@ -41,6 +41,9 @@
     });
     await import(`/custom_components/smart_heating_planer/frontend/smart-heating-planer-card.js?harness=${Date.now()}`);
     window.dispatchEvent(new Event("harness-ready"));
+    if (new URLSearchParams(location.search).get("tests") === "1") {
+      await import(`./ui-regression-tests.js?run=${Date.now()}`);
+    }
   </script>
 </body>
 </html>

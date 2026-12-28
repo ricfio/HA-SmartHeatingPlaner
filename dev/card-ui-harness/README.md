@@ -14,6 +14,8 @@ Il selettore **Schedule preset** cambia i programmi mock per provare raggruppame
 
 La pagina importa direttamente il JavaScript della card dalla cartella `custom_components`, quindi ogni ricaricamento usa la versione corrente senza copiare o modificare file dell’harness.
 
+Per eseguire i test di regressione delle interazioni, apri <http://localhost:8000/dev/card-ui-harness/?tests=1>. Il risultato viene mostrato in fondo alla pagina.
+
 Per usare una porta diversa:
 
 ```bash
