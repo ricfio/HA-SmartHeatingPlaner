@@ -94,6 +94,21 @@ try {
   assert(selectedGroups().length === 1 && selectedGroups()[0] === groupButtons()[0], "saving preserves the selected timeline");
   assert(root.querySelectorAll(".timeline-selection-details").length === 1, "saving returns to the selected schedule list");
 
+  const cardSurface = root.querySelector("ha-card");
+  const originalWidth = cardSurface.style.width;
+  try {
+    cardSurface.style.width = "420px";
+    await pause();
+    assert(getComputedStyle(root.querySelector(".timeline-group")).gridTemplateColumns.trim().split(/\s+/).length === 2, "wide cards keep labels beside timelines");
+    cardSurface.style.width = "320px";
+    await pause();
+    const row = root.querySelector(".timeline-group");
+    assert(getComputedStyle(row).gridTemplateColumns.trim().split(/\s+/).length === 1, "narrow cards stack labels above timelines");
+    assert(row.querySelector(".timeline").getBoundingClientRect().width >= row.getBoundingClientRect().width - 1, "narrow timelines use the full row width");
+  } finally {
+    cardSurface.style.width = originalWidth;
+  }
+
   output.dataset.status = "passed";
   output.textContent = `${results.join("\n")}\n\n${results.length} checks passed.`;
 } catch (error) {

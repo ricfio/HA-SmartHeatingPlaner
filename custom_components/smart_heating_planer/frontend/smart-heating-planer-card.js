@@ -1947,7 +1947,7 @@ class SmartHeatingPlanerCard extends HTMLElement {
 
 const STYLE = `<style>
   :host { --shp-radius: 14px; --shp-touch: 48px; }
-  ha-card { padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+  ha-card { padding: 16px; display: flex; flex-direction: column; gap: 12px; container-name: shp-card; container-type: inline-size; }
   button { font: inherit; color: inherit; cursor: pointer; border: none; background: none; -webkit-tap-highlight-color: transparent; }
   button:disabled { opacity: .35; cursor: default; }
   ha-icon { --mdc-icon-size: 22px; }
@@ -2068,6 +2068,11 @@ const STYLE = `<style>
   .timeline-group .timeline { height: 30px; }
   .timeline-group .ticks { grid-column: 2; margin-top: -4px; }
   .timeline-unavailable { grid-column: 2; color: var(--secondary-text-color); font-size: .85rem; }
+  @container shp-card (max-width: 360px) {
+    .timeline-group { grid-template-columns: minmax(0, 1fr); gap: 4px 0; }
+    .timeline-group-toggle { justify-self: start; width: fit-content; max-width: 100%; }
+    .timeline-group .ticks, .timeline-unavailable { grid-column: 1; }
+  }
   .seg { display: flex; align-items: center; justify-content: center; color: #fff; font-size: .8rem; font-weight: 500; overflow: hidden; white-space: nowrap; border-right: 1px solid rgba(0,0,0,.25); }
   .seg:last-of-type { border-right: none; }
   .now { position: absolute; top: 0; bottom: 0; width: 3px; margin-left: -1px; background: var(--primary-text-color); box-shadow: 0 0 0 1px var(--card-background-color, #000); }
