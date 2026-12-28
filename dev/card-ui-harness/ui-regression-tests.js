@@ -35,12 +35,18 @@ try {
     element.click();
   };
   const selectedGroups = () => groupButtons().filter((button) => button.classList.contains("selected"));
+  const editDayButton = (day) => root.querySelector(`.timeline-edit-days [data-value="${day}"]`);
   const checkSelectedListPlacement = () => {
     const overview = root.querySelector(".timeline-overview");
     const actions = root.querySelector(".timeline-actions-row");
+    const editDays = root.querySelector(".timeline-edit-days");
     const list = root.querySelector(".timeline-selection-details") || root.querySelector(".slots");
-    return Boolean(overview && actions && list &&
-      overview.nextElementSibling === actions && actions.nextElementSibling === list);
+    if (!overview || !actions || !list) return false;
+    if (!editDays) return overview.nextElementSibling === list && list.nextElementSibling === actions;
+    const rowActions = root.querySelector(".row-actions");
+    return Boolean(rowActions && overview.nextElementSibling === list &&
+      list.nextElementSibling === rowActions && rowActions.nextElementSibling === editDays &&
+      editDays.nextElementSibling === actions);
   };
 
   await waitFor(() => groupButtons().length >= 2, "timeline groups to render");
@@ -50,7 +56,7 @@ try {
   clickGroup(0);
   assert(selectedGroups().length === 1 && selectedGroups()[0] === groupButtons()[0], "view selects exactly one timeline");
   assert(root.querySelectorAll(".timeline-selection-details").length === 1, "selection shows one schedule list");
-  assert(checkSelectedListPlacement(), "schedule list appears below the timeline action row");
+  assert(checkSelectedListPlacement(), "the edit pencil follows the selected schedule list");
   await pause();
   assert(getComputedStyle(groupButtons()[1].closest(".timeline-group")).opacity === "0.38", "unselected timeline is dimmed");
 
@@ -71,17 +77,95 @@ try {
   assert(root.querySelector(".schedule-savebar"), "edit mode shows the save bar before changes");
   assert(root.querySelector(".schedule-savebar [data-action='discard']").disabled, "discard starts disabled before changes");
   assert(root.querySelector(".schedule-savebar [data-action='save']").disabled, "save starts disabled before changes");
-  assert(checkSelectedListPlacement(), "edit mode keeps its selected schedule below the action row");
+  assert(checkSelectedListPlacement(), "edit controls follow the schedule and time-slot buttons");
   const actionRowGrouping = root.querySelector(".timeline-actions-row .schedule-grouping");
   assert(actionRowGrouping?.querySelectorAll("[data-action='schedule-grouping']").length === 3 &&
     !root.querySelector("[data-action='toggle-edit-timelines']") &&
     root.querySelectorAll(".timeline-overview .timeline-group").length === groupButtons().length,
   "edit mode keeps every timeline visible with grouping controls in the action row");
+  const dayRow = root.querySelector(".timeline-edit-days");
+  const editToolbar = root.querySelector(".timeline-actions-row");
+  const timeSlotRow = root.querySelector(".row-actions");
+  const savebar = root.querySelector(".schedule-savebar");
+  assert(root.querySelectorAll(".timeline-edit-days .day").length === 7 &&
+    timeSlotRow.nextElementSibling === dayRow && dayRow.nextElementSibling === editToolbar &&
+    editToolbar.nextElementSibling === savebar,
+  "edit rows are ordered day selectors, presets/actions, then save buttons below the time-slot row");
+  assert(!editDayButton("monday").disabled && editDayButton("monday").classList.contains("on") &&
+    ["tuesday", "wednesday", "thursday", "friday"].every((day) => editDayButton(day).classList.contains("on")) &&
+    ["saturday", "sunday"].every((day) => !editDayButton(day).classList.contains("on")),
+  "entering edit selects weekdays with the same schedule, including the active day");
+  assert(!root.querySelector("[data-action='schedule-grouping'][data-value='weekend']").disabled &&
+    root.querySelector("[data-action='schedule-grouping'][data-value='workdays']").classList.contains("on"),
+  "presets remain selectable even when they exclude the active day");
+  click("[data-action='schedule-grouping'][data-value='weekend']");
+  assert(["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
+    .every((day) => editDayButton(day).classList.contains("on")) &&
+    root.querySelector("[data-action='schedule-grouping'][data-value='workdays']").classList.contains("on") &&
+    root.querySelector("[data-action='schedule-grouping'][data-value='weekend']").classList.contains("on") &&
+    root.querySelector("[data-action='schedule-grouping'][data-value='all']").classList.contains("on"),
+  "workday and weekend presets can both be active and combine to select all days");
+  click("[data-action='schedule-grouping'][data-value='weekend']");
+  assert(["monday", "tuesday", "wednesday", "thursday", "friday"].every((day) => editDayButton(day).classList.contains("on")) &&
+    ["saturday", "sunday"].every((day) => !editDayButton(day).classList.contains("on")),
+  "toggling off one preset preserves the other preset's days");
+
+  editDayButton("tuesday").click();
+  assert(!editDayButton("tuesday").classList.contains("on"), "individual day buttons toggle a target day off");
+  editDayButton("monday").click();
+  assert(!editDayButton("monday").disabled && !editDayButton("monday").classList.contains("on"),
+    "the active day can be deselected like any other day");
+  editDayButton("monday").click();
+  editDayButton("tuesday").click();
+  assert(editDayButton("tuesday").classList.contains("on"), "individual day buttons toggle a target day on");
+  click("[data-action='schedule-grouping'][data-value='all']");
+  assert(["tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"].every((day) => editDayButton(day).classList.contains("on")),
+    "the all-days preset selects every non-active day");
+  click("[data-action='schedule-grouping'][data-value='weekend']");
+  assert(root.querySelector(".schedule-savebar [data-action='save']").disabled,
+    "changing the edit-day selection alone does not dirty schedules");
+  for (const day of ["monday", "tuesday", "wednesday", "thursday", "friday"]) {
+    if (editDayButton(day).classList.contains("on")) editDayButton(day).click();
+  }
+  assert(["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
+    .every((day) => !editDayButton(day).classList.contains("on")) &&
+    root.querySelectorAll(".slots .slot.readonly").length === root.querySelectorAll(".slots .slot").length &&
+    !root.querySelector(".slots [data-action='temp-up']") &&
+    root.querySelector(".row-actions [data-action='add']").disabled,
+  "an empty day selection leaves the schedule read-only");
+  click("[data-action='schedule-grouping'][data-value='workdays']");
 
   clickGroup(0);
   assert(selectedGroups().length === 1, "clicking the selected timeline cannot deselect it in edit mode");
   clickGroup(1);
   assert(selectedGroups().length === 1 && selectedGroups()[0] === groupButtons()[1], "edit mode can move selection to another timeline");
+  assert(!editDayButton("saturday").disabled && editDayButton("saturday").classList.contains("on") &&
+    editDayButton("sunday").classList.contains("on") &&
+    !root.querySelector("[data-action='schedule-grouping'][data-value='workdays']").disabled &&
+    root.querySelector("[data-action='schedule-grouping'][data-value='weekend']").classList.contains("on"),
+  "changing the active timeline selects matching days while keeping other presets available");
+  click("[data-action='schedule-grouping'][data-value='workdays']");
+  assert(["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
+    .every((day) => editDayButton(day).classList.contains("on")) &&
+    root.querySelector("[data-action='schedule-grouping'][data-value='all']").classList.contains("on"),
+  "adding workdays to the selected weekend combines both ranges");
+  click("[data-action='schedule-grouping'][data-value='weekend']");
+  assert(["monday", "tuesday", "wednesday", "thursday", "friday"].every((day) => editDayButton(day).classList.contains("on")) &&
+    ["saturday", "sunday"].every((day) => !editDayButton(day).classList.contains("on")),
+  "toggling weekend back off leaves workdays selected even with Saturday active");
+  click("[data-action='schedule-grouping'][data-value='workdays']");
+  click("[data-action='schedule-grouping'][data-value='weekend']");
+  editDayButton("sunday").click();
+  click(".slots [data-action='temp-up']");
+  const singleDaySaveLabel = root.querySelector(".schedule-savebar [data-action='save']").textContent;
+  assert(singleDaySaveLabel.includes("Sat") && !singleDaySaveLabel.includes("Sun"),
+    "editing a custom single-day selection changes only that target day");
+  const activeSourceTemp = card._slots("saturday")[0].temp;
+  click("[data-action='schedule-grouping'][data-value='all']");
+  click(".slots [data-action='temp-up']");
+  assert(card._drafts.monday.slots[0].temp === activeSourceTemp + 0.5 &&
+    card._drafts.saturday.slots[0].temp === activeSourceTemp + 0.5,
+  "multi-day edits copy from the active day even when it is not first in the week");
   assert(root.querySelectorAll(".slots").length === 1, "edit mode shows only the selected schedule editor");
   click(".timeline-actions-row [data-action='discard']");
   await waitFor(() => !root.querySelector(".schedule-grouping"), "edit mode to cancel");
@@ -116,6 +200,8 @@ try {
     assert(row.querySelector(".timeline").getBoundingClientRect().width >= row.getBoundingClientRect().width - 1, "narrow timelines use the full row width");
     assert(root.querySelectorAll(".timeline-edit-settings [data-action='schedule-grouping']").length === 3, "narrow edit toolbar keeps all grouping controls visible");
     assert(toolbar.scrollWidth <= toolbar.clientWidth, "narrow edit controls fit without horizontal overflow");
+    const dayRow = root.querySelector(".timeline-edit-days");
+    assert(dayRow.querySelectorAll(".day").length === 7 && dayRow.scrollWidth <= dayRow.clientWidth, "narrow cards keep all seven day selectors visible without horizontal overflow");
   } finally {
     cardSurface.style.width = originalWidth;
   }
