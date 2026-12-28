@@ -2138,7 +2138,7 @@ class SmartHeatingPlanerDialog extends HTMLElement {
     const root = this.attachShadow({ mode: "open" });
     root.innerHTML = `${DIALOG_STYLE}
       <div class="backdrop"></div>
-      <div class="panel" role="dialog" aria-modal="true" aria-label="${tr("ui.weekly_schedule")}">
+      <div class="panel schedule-dialog" role="dialog" aria-modal="true" aria-label="${tr("ui.weekly_schedule")}">
         <div class="bar"><span>${tr("ui.weekly_schedule")}</span>
           <button class="close" aria-label="${tr("ui.close")}"><ha-icon icon="mdi:close"></ha-icon></button></div>
       </div>`;
@@ -2278,6 +2278,7 @@ const DIALOG_STYLE = `<style>
   .panel { position: relative; width: min(560px, 100%); max-height: 100%; max-height: 100dvh; overflow-y: auto; overscroll-behavior: contain;
     background: var(--ha-card-background, var(--card-background-color, #1c1c1c)); color: var(--primary-text-color);
     border-radius: 16px; box-shadow: 0 8px 32px rgba(0, 0, 0, .5); animation: shp-up .18s ease-out; }
+  .schedule-dialog { width: min(960px, calc(100vw - 32px)); flex: none; }
   .device-dialog { width: min(600px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow: hidden; display: flex; flex-direction: column; border-radius: 20px; }
   .bar { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; padding: 6px 6px 0 16px;
     background: inherit; font-weight: 500; font-size: 1.05rem; }
