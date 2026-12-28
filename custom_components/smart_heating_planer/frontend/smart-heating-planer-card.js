@@ -194,7 +194,7 @@ class SmartHeatingPlanerCard extends HTMLElement {
   constructor() {
     super();
     this.attachShadow({ mode: "open" });
-    this._day = JS_DAY[new Date().getDay()];
+    this._day = null; // null means no timeline is selected
     this._drafts = {}; // day → {slots, saved, savedAt}
     this._copyOpen = false;
     this._copyTargets = new Set();
@@ -225,8 +225,6 @@ class SmartHeatingPlanerCard extends HTMLElement {
     this._plannerOpen = true;
     this._plannerEditing = false;
     this._showAllTimelinesWhileEditing = false;
-    this._editingTimelineSelected = false;
-    this._viewTimelineSelected = false;
     this._scheduleGrouping = { all: false, workdays: false, weekend: false };
     this._preparedEditSelection = null;
     this.shadowRoot.addEventListener("click", (ev) => this._onClick(ev));
@@ -547,7 +545,12 @@ class SmartHeatingPlanerCard extends HTMLElement {
   }
 
   _editDays() {
-    return this._scheduleGroups().find((group) => group.includes(this._day)) || [this._day];
+    const day = this._plannerDay();
+    return this._scheduleGroups().find((group) => group.includes(day)) || [day];
+  }
+
+  _plannerDay() {
+    return this._day ?? JS_DAY[new Date().getDay()];
   }
 
   _editableSlotsForSelection() {
@@ -1218,11 +1221,12 @@ class SmartHeatingPlanerCard extends HTMLElement {
   }
 
   _applyCopy() {
-    const source = this._slots(this._day);
+    const sourceDay = this._plannerDay();
+    const source = this._slots(sourceDay);
     if (!source) return;
-    for (const day of this._copyTargets) {
-      if (day === this._day) continue;
-      this._drafts[day] = { slots: cloneSlots(source), saved: false };
+    for (const targetDay of this._copyTargets) {
+      if (targetDay === sourceDay) continue;
+      this._drafts[targetDay] = { slots: cloneSlots(source), saved: false };
     }
     const n = this._copyTargets.size;
     this._copyOpen = false;
@@ -1235,8 +1239,7 @@ class SmartHeatingPlanerCard extends HTMLElement {
     this._drafts = {};
     this._preparedEditSelection = null;
     this._plannerEditing = false;
-    this._editingTimelineSelected = false;
-    this._viewTimelineSelected = false;
+    this._day = null;
     this._message = null;
     this._render();
   }
@@ -1325,16 +1328,14 @@ class SmartHeatingPlanerCard extends HTMLElement {
         return this._render();
       case "view-group":
         if (!this._scheduleGroups().some((group) => group[0] === value && group.includes(this._day))) this._day = value;
-        this._editingTimelineSelected = true;
         this._copyOpen = false;
         return this._render();
       case "toggle-schedule-group":
         if (this._plannerEditing) return;
-        if (this._viewTimelineSelected && this._scheduleGroups().some((group) => group[0] === value && group.includes(this._day))) {
-          this._viewTimelineSelected = false;
+        if (this._day !== null && this._scheduleGroups().some((group) => group[0] === value && group.includes(this._day))) {
+          this._day = null;
         } else {
           this._day = value;
-          this._viewTimelineSelected = true;
         }
         return this._render();
       case "toggle-edit-timelines":
@@ -1368,7 +1369,7 @@ class SmartHeatingPlanerCard extends HTMLElement {
         return this._render();
       case "copy-preset": {
         const set = value === "work" ? WORKDAYS : value === "weekend" ? WEEKEND : DAYS.map((d) => d.key);
-        this._copyTargets = new Set(set.filter((d) => d !== this._day));
+        this._copyTargets = new Set(set.filter((d) => d !== this._plannerDay()));
         return this._render();
       }
       case "copy-apply": return this._applyCopy();
@@ -1380,9 +1381,9 @@ class SmartHeatingPlanerCard extends HTMLElement {
       case "toggle-groups": this._couplingsOpen = !this._couplingsOpen; return this._render();
       case "edit-schedule":
         if (!this._plannerEditing) {
+          this._day ??= JS_DAY[new Date().getDay()];
           this._scheduleGrouping = this._automaticGrouping();
           this._showAllTimelinesWhileEditing = true;
-          this._editingTimelineSelected = true;
         }
         this._plannerEditing = !this._plannerEditing;
         this._preparedEditSelection = null;
@@ -1556,16 +1557,15 @@ class SmartHeatingPlanerCard extends HTMLElement {
     const today = JS_DAY[new Date().getDay()];
     const dirty = this._dirtyDays();
     const scheduleGroups = this._scheduleGroups();
-    const selectedDays = scheduleGroups.find((group) => group.includes(this._day)) || [this._day];
+    const plannerDay = this._plannerDay();
+    const selectedDays = scheduleGroups.find((group) => group.includes(plannerDay)) || [plannerDay];
     const selectedDay = selectedDays[0];
     const slots = this._slots(selectedDay);
     const selectedLabel = this._dayGroupLabel(selectedDays);
-    const dayLong = DAYS.find((d) => d.key === this._day).long;
+    const dayLong = DAYS.find((d) => d.key === selectedDay).long;
     const grouping = this._plannerEditing ? this._scheduleGrouping : this._automaticGrouping();
     const showAllTimelines = this._plannerEditing && this._showAllTimelinesWhileEditing;
-    const timelineSelectionActive = this._plannerEditing
-      ? showAllTimelines && this._editingTimelineSelected
-      : this._viewTimelineSelected;
+    const timelineSelectionActive = this._day !== null && (!this._plannerEditing || showAllTimelines);
     const scheduleEditor = slots
       ? `<div class="slots">${slots.map((s, i) => this._renderSlot(s, i, slots)).join("")}</div>
          <div class="row-actions">
@@ -1577,7 +1577,7 @@ class SmartHeatingPlanerCard extends HTMLElement {
          </div>
          ${this._copyOpen && selectedDays.length === 1 ? this._renderCopy() : ""}`
       : "";
-    const viewScheduleList = !this._plannerEditing && this._viewTimelineSelected && slots
+    const viewScheduleList = !this._plannerEditing && this._day !== null && slots
       ? `<div class="timeline-selection-details"><div class="slots">${slots.map((slot, i) => this._renderSlot(slot, i, slots, true)).join("")}</div></div>`
       : "";
     const timelineActions = this._plannerEditing
@@ -1585,18 +1585,18 @@ class SmartHeatingPlanerCard extends HTMLElement {
            <button class="planner-edit planner-cancel" data-action="discard" title="${esc(tr("ui.discard"))}" aria-label="${esc(tr("ui.discard"))}"><ha-icon icon="mdi:close"></ha-icon></button>
            <button class="planner-edit" data-action="edit-schedule" title="${esc(tr("ui.finish_editing"))}" aria-label="${esc(tr("ui.finish_editing"))}"><ha-icon icon="mdi:check"></ha-icon></button>
          </div>`
-      : this._viewTimelineSelected && slots
+      : this._day !== null && slots
         ? `<div class="planner-actions timeline-actions-row"><button class="planner-edit" data-action="edit-schedule" title="${esc(tr("ui.edit_schedule"))}" aria-label="${esc(tr("ui.edit_schedule"))}"><ha-icon icon="mdi:pencil"></ha-icon></button></div>`
         : "";
     const showGroupButtons = scheduleGroups.length > 1 || grouping.all;
     const groupButtons = showGroupButtons
-      ? `<div class="timeline-single-edit-days">${scheduleGroups.map((group) => `<button class="day ${this._editingTimelineSelected && group.includes(this._day) ? "on" : ""} ${group.includes(today) ? "today" : ""}" data-action="view-group" data-value="${group[0]}">${esc(this._dayGroupLabel(group))}${group.some((day) => this._isDirty(day)) ? '<i class="dot"></i>' : ""}</button>`).join("")}</div>`
+      ? `<div class="timeline-single-edit-days">${scheduleGroups.map((group) => `<button class="day ${this._day !== null && group.includes(this._day) ? "on" : ""} ${group.includes(today) ? "today" : ""}" data-action="view-group" data-value="${group[0]}">${esc(this._dayGroupLabel(group))}${group.some((day) => this._isDirty(day)) ? '<i class="dot"></i>' : ""}</button>`).join("")}</div>`
       : "";
     const timelineOverview = !this._plannerEditing || showAllTimelines
       ? `<div class="timeline-overview ${showAllTimelines ? "editing" : ""} ${timelineSelectionActive ? "has-selection" : ""}">${scheduleGroups.map((group) => {
           const label = this._dayGroupLabel(group);
           const groupSlots = this._slots(group[0]);
-          const selected = group.includes(this._day);
+          const selected = this._day !== null && group.includes(this._day);
           const activeSelection = timelineSelectionActive && selected;
           const hasDirtyDay = group.some((day) => this._isDirty(day));
           return `<div class="timeline-group ${timelineSelectionActive ? activeSelection ? "selected" : "dimmed" : ""}">
@@ -1618,7 +1618,7 @@ class SmartHeatingPlanerCard extends HTMLElement {
       ${timelineOverview}
       ${slots && this._plannerEditing && !showAllTimelines ? `<div class="timeline-single-edit ${showGroupButtons ? "has-selector" : ""}">${groupButtons}<div class="timeline-single-edit-timeline">${this._renderTimeline(slots, selectedDays)}</div></div>` : ""}
       ${timelineActions}
-      ${this._plannerEditing ? slots ? this._editingTimelineSelected ? scheduleEditor : "" : `<div class="warn">${esc(tr("ui.day_unknown", { day: selectedLabel }))}</div>` : viewScheduleList}
+      ${this._plannerEditing ? slots ? this._day !== null ? scheduleEditor : "" : `<div class="warn">${esc(tr("ui.day_unknown", { day: selectedLabel }))}</div>` : viewScheduleList}
       ${this._renderMessage()}
       ${
         this._plannerEditing || dirty.length || this._saving
@@ -1864,7 +1864,7 @@ class SmartHeatingPlanerCard extends HTMLElement {
     `;
   }
 
-  _renderTimeline(slots, days = [this._day]) {
+  _renderTimeline(slots, days = [this._plannerDay()]) {
     const isToday = days.includes(JS_DAY[new Date().getDay()]);
     const d = new Date();
     const nowPct = ((d.getHours() * 60 + d.getMinutes()) / 1440) * 100;
@@ -1922,7 +1922,7 @@ class SmartHeatingPlanerCard extends HTMLElement {
         </div>
         <div class="days">
           ${DAYS.map((d) =>
-            d.key === this._day
+            d.key === this._plannerDay()
               ? `<button class="day src" disabled>${d.short}</button>`
               : `<button class="day ${this._copyTargets.has(d.key) ? "on" : ""}" data-action="copy-day" data-value="${d.key}">${d.short}</button>`,
           ).join("")}
