@@ -1566,9 +1566,18 @@ class SmartHeatingPlanerCard extends HTMLElement {
 
   _renderTimelineActions(hasSlots) {
     if (this._plannerEditing) {
-      return `<div class="planner-actions timeline-actions-row">
-        <button class="planner-edit planner-cancel" data-action="discard" title="${esc(tr("ui.discard"))}" aria-label="${esc(tr("ui.discard"))}"><ha-icon icon="mdi:close"></ha-icon></button>
-        <button class="planner-edit" data-action="edit-schedule" title="${esc(tr("ui.finish_editing"))}" aria-label="${esc(tr("ui.finish_editing"))}"><ha-icon icon="mdi:check"></ha-icon></button>
+      const grouping = this._scheduleGrouping;
+      return `<div class="planner-actions timeline-actions-row timeline-edit-actions-row">
+        <div class="timeline-edit-settings">
+          <div class="schedule-grouping">
+            ${[["workdays", "ui.weekdays"], ["weekend", "ui.weekend"], ["all", "ui.all"]].map(([group, label]) => `<button class="chip ${grouping[group] ? "on" : ""}" data-action="schedule-grouping" data-value="${group}" aria-pressed="${grouping[group]}">${esc(tr(label))}</button>`).join("")}
+            <button class="chip edit-timelines-toggle ${this._showAllTimelinesWhileEditing ? "on" : ""}" data-action="toggle-edit-timelines" aria-pressed="${this._showAllTimelinesWhileEditing}" title="${esc(tr("ui.all_timelines"))}" aria-label="${esc(tr("ui.all_timelines"))}"><ha-icon icon="mdi:view-grid-outline"></ha-icon><span>${esc(tr("ui.all_timelines"))}</span></button>
+          </div>
+        </div>
+        <div class="timeline-edit-controls">
+          <button class="planner-edit planner-cancel" data-action="discard" title="${esc(tr("ui.discard"))}" aria-label="${esc(tr("ui.discard"))}"><ha-icon icon="mdi:close"></ha-icon></button>
+          <button class="planner-edit" data-action="edit-schedule" title="${esc(tr("ui.finish_editing"))}" aria-label="${esc(tr("ui.finish_editing"))}"><ha-icon icon="mdi:check"></ha-icon></button>
+        </div>
       </div>`;
     }
     if (this._day === null || !hasSlots) return "";
@@ -1623,10 +1632,6 @@ class SmartHeatingPlanerCard extends HTMLElement {
     return `
       ${plannerHeader}
       ${this._renderPrograms()}
-      ${this._plannerEditing ? `<div class="schedule-grouping">
-        ${[["workdays", "ui.weekdays"], ["weekend", "ui.weekend"], ["all", "ui.all"]].map(([group, label]) => `<button class="chip ${grouping[group] ? "on" : ""}" data-action="schedule-grouping" data-value="${group}" aria-pressed="${grouping[group]}">${esc(tr(label))}</button>`).join("")}
-        <button class="chip edit-timelines-toggle ${showAllTimelines ? "on" : ""}" data-action="toggle-edit-timelines" aria-pressed="${showAllTimelines}"><ha-icon icon="mdi:view-grid-outline"></ha-icon>${esc(tr("ui.all_timelines"))}</button>
-      </div>` : ""}
       ${timelineOverview}
       ${slots && this._plannerEditing && !showAllTimelines ? `<div class="timeline-single-edit ${showGroupButtons ? "has-selector" : ""}">${groupButtons}<div class="timeline-single-edit-timeline">${this._renderTimeline(slots, selectedDays)}</div></div>` : ""}
       ${timelineActions}
@@ -2026,6 +2031,11 @@ const STYLE = `<style>
   .collapsible-header ha-icon { color: var(--secondary-text-color); --mdc-icon-size: 22px; }
   .planner-actions { display: flex; align-items: center; gap: 4px; }
   .timeline-actions-row { justify-content: flex-end; padding: 4px 0; }
+  .timeline-edit-actions-row { justify-content: space-between; flex-wrap: wrap; }
+  .timeline-edit-settings { flex: 1 1 240px; min-width: 0; }
+  .timeline-edit-settings .schedule-grouping { width: 100%; gap: 4px; }
+  .timeline-edit-controls { display: flex; align-items: center; gap: 4px; margin-left: auto; flex: none; }
+  .timeline-edit-actions-row .edit-timelines-toggle { display: inline-flex; align-items: center; gap: 4px; }
   .planner-features { display: flex; gap: 8px; margin: 8px 0; }
   .planner-feature { min-height: 38px; padding: 0 12px; border-radius: 999px; display: inline-flex; align-items: center; gap: 6px; background: var(--secondary-background-color); color: var(--secondary-text-color); font: inherit; }
   .planner-feature.on { background: color-mix(in srgb, var(--primary-color) 14%, var(--secondary-background-color)); color: var(--primary-color); }
@@ -2072,6 +2082,8 @@ const STYLE = `<style>
     .timeline-group { grid-template-columns: minmax(0, 1fr); gap: 4px 0; }
     .timeline-group-toggle { justify-self: start; width: fit-content; max-width: 100%; }
     .timeline-group .ticks, .timeline-unavailable { grid-column: 1; }
+    .timeline-edit-actions-row .edit-timelines-toggle { width: 40px; min-width: 40px; padding: 0; justify-content: center; }
+    .timeline-edit-actions-row .edit-timelines-toggle span { display: none; }
   }
   .seg { display: flex; align-items: center; justify-content: center; color: #fff; font-size: .8rem; font-weight: 500; overflow: hidden; white-space: nowrap; border-right: 1px solid rgba(0,0,0,.25); }
   .seg:last-of-type { border-right: none; }

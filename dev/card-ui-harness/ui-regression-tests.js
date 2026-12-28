@@ -72,6 +72,13 @@ try {
   assert(root.querySelector(".schedule-savebar [data-action='discard']").disabled, "discard starts disabled before changes");
   assert(root.querySelector(".schedule-savebar [data-action='save']").disabled, "save starts disabled before changes");
   assert(checkSelectedListPlacement(), "edit mode keeps its selected schedule below the action row");
+  const actionRowGrouping = root.querySelector(".timeline-actions-row .schedule-grouping");
+  assert(actionRowGrouping?.querySelectorAll("[data-action='schedule-grouping']").length === 3 &&
+    actionRowGrouping.querySelector("[data-action='toggle-edit-timelines']"), "all timeline controls share the edit action row");
+  click(".timeline-actions-row [data-action='toggle-edit-timelines']");
+  assert(!root.querySelector(".timeline-overview") && root.querySelector(".timeline-single-edit"), "timeline view toggle switches to the focused editor");
+  click(".timeline-actions-row [data-action='toggle-edit-timelines']");
+  assert(root.querySelector(".timeline-overview"), "timeline view toggle restores the full overview");
 
   clickGroup(0);
   assert(selectedGroups().length === 1, "clicking the selected timeline cannot deselect it in edit mode");
@@ -94,20 +101,30 @@ try {
   assert(selectedGroups().length === 1 && selectedGroups()[0] === groupButtons()[0], "saving preserves the selected timeline");
   assert(root.querySelectorAll(".timeline-selection-details").length === 1, "saving returns to the selected schedule list");
 
+  click(".timeline-actions-row [data-action='edit-schedule']");
+  await waitFor(() => root.querySelector(".schedule-grouping"), "edit mode to restart for responsive checks");
   const cardSurface = root.querySelector("ha-card");
   const originalWidth = cardSurface.style.width;
   try {
     cardSurface.style.width = "420px";
     await pause();
     assert(getComputedStyle(root.querySelector(".timeline-group")).gridTemplateColumns.trim().split(/\s+/).length === 2, "wide cards keep labels beside timelines");
+    const viewToggle = root.querySelector(".timeline-actions-row [data-action='toggle-edit-timelines']");
+    assert(getComputedStyle(viewToggle.querySelector("span")).display !== "none", "wide edit toolbar shows the timeline toggle label");
+    const toolbar = root.querySelector(".timeline-actions-row");
+    assert(toolbar.scrollWidth <= toolbar.clientWidth, "wide edit controls fit within the toolbar");
     cardSurface.style.width = "320px";
     await pause();
     const row = root.querySelector(".timeline-group");
     assert(getComputedStyle(row).gridTemplateColumns.trim().split(/\s+/).length === 1, "narrow cards stack labels above timelines");
     assert(row.querySelector(".timeline").getBoundingClientRect().width >= row.getBoundingClientRect().width - 1, "narrow timelines use the full row width");
+    assert(getComputedStyle(viewToggle.querySelector("span")).display === "none" && viewToggle.getAttribute("aria-label"), "narrow edit toolbar keeps an accessible icon-only toggle");
+    assert(toolbar.scrollWidth <= toolbar.clientWidth, "narrow edit controls fit without horizontal overflow");
   } finally {
     cardSurface.style.width = originalWidth;
   }
+  click(".timeline-actions-row [data-action='discard']");
+  await waitFor(() => !root.querySelector(".schedule-grouping"), "responsive check edit mode to cancel");
 
   output.dataset.status = "passed";
   output.textContent = `${results.join("\n")}\n\n${results.length} checks passed.`;
