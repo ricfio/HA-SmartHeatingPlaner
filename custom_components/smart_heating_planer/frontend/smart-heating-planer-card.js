@@ -224,6 +224,9 @@ class SmartHeatingPlanerCard extends HTMLElement {
     this._couplingsOpen = false;
     this._plannerOpen = true;
     this._plannerEditing = false;
+    this._showAllTimelinesWhileEditing = false;
+    this._editingTimelineSelected = false;
+    this._viewTimelineSelected = false;
     this._scheduleGrouping = { all: false, workdays: false, weekend: false };
     this._preparedEditSelection = null;
     this.shadowRoot.addEventListener("click", (ev) => this._onClick(ev));
@@ -560,7 +563,24 @@ class SmartHeatingPlanerCard extends HTMLElement {
   }
 
   _scheduleGroups() {
-    const grouping = this._plannerEditing ? this._scheduleGrouping : this._automaticGrouping();
+    if (!this._plannerEditing) {
+      const groups = [];
+      const matchingGroups = new Map();
+      for (const { key } of DAYS) {
+        const signature = this._scheduleSignature(key);
+        const group = signature === null ? null : matchingGroups.get(signature);
+        if (group) {
+          group.push(key);
+        } else {
+          const newGroup = [key];
+          groups.push(newGroup);
+          if (signature !== null) matchingGroups.set(signature, newGroup);
+        }
+      }
+      return groups;
+    }
+
+    const grouping = this._scheduleGrouping;
     if (grouping.all) return [DAYS.map((d) => d.key)];
     const groups = [];
     let workdaysAdded = false;
@@ -1215,6 +1235,8 @@ class SmartHeatingPlanerCard extends HTMLElement {
     this._drafts = {};
     this._preparedEditSelection = null;
     this._plannerEditing = false;
+    this._editingTimelineSelected = false;
+    this._viewTimelineSelected = false;
     this._message = null;
     this._render();
   }
@@ -1302,7 +1324,21 @@ class SmartHeatingPlanerCard extends HTMLElement {
         this._copyOpen = false;
         return this._render();
       case "view-group":
-        this._day = value;
+        if (!this._scheduleGroups().some((group) => group[0] === value && group.includes(this._day))) this._day = value;
+        this._editingTimelineSelected = true;
+        this._copyOpen = false;
+        return this._render();
+      case "toggle-schedule-group":
+        if (this._plannerEditing) return;
+        if (this._viewTimelineSelected && this._scheduleGroups().some((group) => group[0] === value && group.includes(this._day))) {
+          this._viewTimelineSelected = false;
+        } else {
+          this._day = value;
+          this._viewTimelineSelected = true;
+        }
+        return this._render();
+      case "toggle-edit-timelines":
+        this._showAllTimelinesWhileEditing = !this._showAllTimelinesWhileEditing;
         return this._render();
       case "schedule-grouping":
         if (!this._plannerEditing) return;
@@ -1343,7 +1379,11 @@ class SmartHeatingPlanerCard extends HTMLElement {
       case "toggle-conditions": this._conditionsOpen = !this._conditionsOpen; return this._render();
       case "toggle-groups": this._couplingsOpen = !this._couplingsOpen; return this._render();
       case "edit-schedule":
-        if (!this._plannerEditing) this._scheduleGrouping = this._automaticGrouping();
+        if (!this._plannerEditing) {
+          this._scheduleGrouping = this._automaticGrouping();
+          this._showAllTimelinesWhileEditing = true;
+          this._editingTimelineSelected = true;
+        }
         this._plannerEditing = !this._plannerEditing;
         this._preparedEditSelection = null;
         return this._render();
@@ -1511,7 +1551,7 @@ class SmartHeatingPlanerCard extends HTMLElement {
     if (!Object.keys(e.days).length) {
       return `<div class="warn">${esc(tr("ui.no_schedule_entities"))}</div>${this._renderMessage()}`;
     }
-    const plannerHeader = `<div class="collapsible-header ${this._plannerOpen ? "open" : ""}"><span data-action="toggle-schedule">${esc(tr("ui.weekly_schedule"))}</span><div class="planner-actions">${this._plannerEditing ? `<button class="planner-edit planner-cancel" data-action="discard" title="${esc(tr("ui.discard"))}" aria-label="${esc(tr("ui.discard"))}"><ha-icon icon="mdi:close"></ha-icon></button>` : ""}<button class="planner-edit" data-action="edit-schedule" title="${esc(tr(this._plannerEditing ? "ui.finish_editing" : "ui.edit_schedule"))}" aria-label="${esc(tr(this._plannerEditing ? "ui.finish_editing" : "ui.edit_schedule"))}"><ha-icon icon="mdi:${this._plannerEditing ? "check" : "pencil"}"></ha-icon></button></div></div>`;
+    const plannerHeader = `<div class="collapsible-header ${this._plannerOpen ? "open" : ""}"><span data-action="toggle-schedule">${esc(tr("ui.weekly_schedule"))}</span></div>`;
     if (!this._plannerOpen) return "";
     const today = JS_DAY[new Date().getDay()];
     const dirty = this._dirtyDays();
@@ -1522,39 +1562,70 @@ class SmartHeatingPlanerCard extends HTMLElement {
     const selectedLabel = this._dayGroupLabel(selectedDays);
     const dayLong = DAYS.find((d) => d.key === this._day).long;
     const grouping = this._plannerEditing ? this._scheduleGrouping : this._automaticGrouping();
+    const showAllTimelines = this._plannerEditing && this._showAllTimelinesWhileEditing;
+    const timelineSelectionActive = this._plannerEditing
+      ? showAllTimelines && this._editingTimelineSelected
+      : this._viewTimelineSelected;
+    const scheduleEditor = slots
+      ? `<div class="slots">${slots.map((s, i) => this._renderSlot(s, i, slots)).join("")}</div>
+         <div class="row-actions">
+           <button class="ghost" data-action="add" ${slots.length >= e.profile.maxSlots ? "disabled" : ""}>
+             <ha-icon icon="mdi:plus-circle-outline"></ha-icon>${tr("ui.add_slot")}</button>
+           ${selectedDays.length === 1 ? `<button class="ghost ${this._copyOpen ? "on" : ""}" data-action="copy-toggle">
+             <ha-icon icon="mdi:content-copy"></ha-icon>${esc(tr("ui.copy_day", { day: dayLong }))}</button>
+           ` : ""}
+         </div>
+         ${this._copyOpen && selectedDays.length === 1 ? this._renderCopy() : ""}`
+      : "";
+    const viewScheduleList = !this._plannerEditing && this._viewTimelineSelected && slots
+      ? `<div class="timeline-selection-details"><div class="slots">${slots.map((slot, i) => this._renderSlot(slot, i, slots, true)).join("")}</div></div>`
+      : "";
+    const timelineActions = this._plannerEditing
+      ? `<div class="planner-actions timeline-actions-row">
+           <button class="planner-edit planner-cancel" data-action="discard" title="${esc(tr("ui.discard"))}" aria-label="${esc(tr("ui.discard"))}"><ha-icon icon="mdi:close"></ha-icon></button>
+           <button class="planner-edit" data-action="edit-schedule" title="${esc(tr("ui.finish_editing"))}" aria-label="${esc(tr("ui.finish_editing"))}"><ha-icon icon="mdi:check"></ha-icon></button>
+         </div>`
+      : this._viewTimelineSelected && slots
+        ? `<div class="planner-actions timeline-actions-row"><button class="planner-edit" data-action="edit-schedule" title="${esc(tr("ui.edit_schedule"))}" aria-label="${esc(tr("ui.edit_schedule"))}"><ha-icon icon="mdi:pencil"></ha-icon></button></div>`
+        : "";
+    const showGroupButtons = scheduleGroups.length > 1 || grouping.all;
+    const groupButtons = showGroupButtons
+      ? `<div class="timeline-single-edit-days">${scheduleGroups.map((group) => `<button class="day ${this._editingTimelineSelected && group.includes(this._day) ? "on" : ""} ${group.includes(today) ? "today" : ""}" data-action="view-group" data-value="${group[0]}">${esc(this._dayGroupLabel(group))}${group.some((day) => this._isDirty(day)) ? '<i class="dot"></i>' : ""}</button>`).join("")}</div>`
+      : "";
+    const timelineOverview = !this._plannerEditing || showAllTimelines
+      ? `<div class="timeline-overview ${showAllTimelines ? "editing" : ""} ${timelineSelectionActive ? "has-selection" : ""}">${scheduleGroups.map((group) => {
+          const label = this._dayGroupLabel(group);
+          const groupSlots = this._slots(group[0]);
+          const selected = group.includes(this._day);
+          const activeSelection = timelineSelectionActive && selected;
+          const hasDirtyDay = group.some((day) => this._isDirty(day));
+          return `<div class="timeline-group ${timelineSelectionActive ? activeSelection ? "selected" : "dimmed" : ""}">
+            <button class="timeline-group-toggle ${activeSelection ? "selected" : ""}" data-action="${this._plannerEditing ? "view-group" : "toggle-schedule-group"}" data-value="${group[0]}" ${this._plannerEditing ? `aria-pressed="${activeSelection}"` : `aria-expanded="${activeSelection}"`}>
+              ${esc(label)}${hasDirtyDay ? '<i class="dot"></i>' : ""}
+            </button>
+            ${groupSlots ? this._renderTimeline(groupSlots, group) : `<div class="timeline-unavailable">${esc(tr("ui.day_unknown", { day: label }))}</div>`}
+          </div>`;
+        }).join("")}</div>`
+      : "";
 
     return `
       ${plannerHeader}
       ${this._renderPrograms()}
-      <div class="schedule-grouping">
-        ${[["workdays", "ui.weekdays"], ["weekend", "ui.weekend"], ["all", "ui.all"]].map(([group, label]) => `<button class="chip ${grouping[group] ? "on" : ""}" ${this._plannerEditing ? `data-action="schedule-grouping" data-value="${group}"` : "disabled"} aria-pressed="${grouping[group]}">${esc(tr(label))}</button>`).join("")}
-      </div>
-      ${
-        scheduleGroups.length > 1 || grouping.all
-          ? `<div class="days ${scheduleGroups.length < 7 ? "group-days" : ""} ${scheduleGroups.length === 6 ? "six-days" : ""}">${scheduleGroups.map((group) => `<button class="day ${group.includes(this._day) ? "on" : ""} ${group.includes(today) ? "today" : ""}" data-action="view-group" data-value="${group[0]}">${esc(this._dayGroupLabel(group))}${group.some((day) => this._isDirty(day)) ? '<i class="dot"></i>' : ""}</button>`).join("")}</div>`
-          : ""
-      }
-      ${
-        slots
-          ? `${this._renderTimeline(slots, selectedDays)}
-             <div class="slots">${slots.map((s, i) => this._renderSlot(s, i, slots)).join("")}</div>
-             ${this._plannerEditing ? `<div class="row-actions">
-               <button class="ghost" data-action="add" ${slots.length >= e.profile.maxSlots ? "disabled" : ""}>
-                 <ha-icon icon="mdi:plus-circle-outline"></ha-icon>${tr("ui.add_slot")}</button>
-               ${selectedDays.length === 1 ? `<button class="ghost ${this._copyOpen ? "on" : ""}" data-action="copy-toggle">
-                 <ha-icon icon="mdi:content-copy"></ha-icon>${esc(tr("ui.copy_day", { day: dayLong }))}</button>
-               ` : ""}
-             </div>
-             ${this._copyOpen && selectedDays.length === 1 ? this._renderCopy() : ""}` : ""}`
-          : `<div class="warn">${esc(tr("ui.day_unknown", { day: selectedLabel }))}</div>`
-      }
+      ${this._plannerEditing ? `<div class="schedule-grouping">
+        ${[["workdays", "ui.weekdays"], ["weekend", "ui.weekend"], ["all", "ui.all"]].map(([group, label]) => `<button class="chip ${grouping[group] ? "on" : ""}" data-action="schedule-grouping" data-value="${group}" aria-pressed="${grouping[group]}">${esc(tr(label))}</button>`).join("")}
+        <button class="chip edit-timelines-toggle ${showAllTimelines ? "on" : ""}" data-action="toggle-edit-timelines" aria-pressed="${showAllTimelines}"><ha-icon icon="mdi:view-grid-outline"></ha-icon>${esc(tr("ui.all_timelines"))}</button>
+      </div>` : ""}
+      ${timelineOverview}
+      ${slots && this._plannerEditing && !showAllTimelines ? `<div class="timeline-single-edit ${showGroupButtons ? "has-selector" : ""}">${groupButtons}<div class="timeline-single-edit-timeline">${this._renderTimeline(slots, selectedDays)}</div></div>` : ""}
+      ${timelineActions}
+      ${this._plannerEditing ? slots ? this._editingTimelineSelected ? scheduleEditor : "" : `<div class="warn">${esc(tr("ui.day_unknown", { day: selectedLabel }))}</div>` : viewScheduleList}
       ${this._renderMessage()}
       ${
-        dirty.length || this._saving
-          ? `<div class="savebar">
-               <button class="ghost" data-action="discard" ${this._saving ? "disabled" : ""}>${tr("ui.discard")}</button>
-               <button class="primary" data-action="save" ${this._saving ? "disabled" : ""}>
-                 ${this._saving ? tr("ui.saving") : tr("ui.save_days", { days: dirty.map((k) => DAYS.find((d) => d.key === k).short).join(", ") })}
+        this._plannerEditing || dirty.length || this._saving
+          ? `<div class="savebar schedule-savebar">
+               <button class="ghost" data-action="discard" ${this._saving || !dirty.length ? "disabled" : ""}>${tr("ui.discard")}</button>
+               <button class="primary" data-action="save" ${this._saving || !dirty.length ? "disabled" : ""}>
+                 ${this._saving ? tr("ui.saving") : dirty.length ? tr("ui.save_days", { days: dirty.map((k) => DAYS.find((d) => d.key === k).short).join(", ") }) : tr("ui.save")}
                </button>
              </div>`
           : ""
@@ -1813,8 +1884,8 @@ class SmartHeatingPlanerCard extends HTMLElement {
     `;
   }
 
-  _renderSlot(s, i, slots) {
-    if (!this._plannerEditing) {
+  _renderSlot(s, i, slots, readOnly = false) {
+    if (readOnly || !this._plannerEditing) {
       const end = i + 1 < slots.length ? toHHMM(slots[i + 1].t) : "24:00";
       return `<div class="slot readonly"><span class="swatch" style="background:${tempColor(s.temp)}"></span><div class="time"><span class="fixed">${toHHMM(s.t)}</span><span class="until">${esc(tr("ui.until", { time: end }))}</span></div><span class="temp">${fmtTemp(s.temp)}°</span></div>`;
     }
@@ -1942,6 +2013,7 @@ const STYLE = `<style>
   .collapsible-header { margin-top: 8px; padding: 12px 4px; border-top: 1px solid var(--divider-color); display: flex; align-items: center; justify-content: space-between; font-weight: 500; font-size: 1.05rem; cursor: pointer; }
   .collapsible-header ha-icon { color: var(--secondary-text-color); --mdc-icon-size: 22px; }
   .planner-actions { display: flex; align-items: center; gap: 4px; }
+  .timeline-actions-row { justify-content: flex-end; padding: 4px 0; }
   .planner-features { display: flex; gap: 8px; margin: 8px 0; }
   .planner-feature { min-height: 38px; padding: 0 12px; border-radius: 999px; display: inline-flex; align-items: center; gap: 6px; background: var(--secondary-background-color); color: var(--secondary-text-color); font: inherit; }
   .planner-feature.on { background: color-mix(in srgb, var(--primary-color) 14%, var(--secondary-background-color)); color: var(--primary-color); }
@@ -1964,11 +2036,26 @@ const STYLE = `<style>
   .days.six-days .day { min-width: 0; padding: 0 1px; white-space: nowrap; }
   .days.six-days .day:last-child { font-size: .64rem; }
   .day { position: relative; min-height: var(--shp-touch); border-radius: 12px; background: var(--secondary-background-color); font-weight: 500; }
+  .timeline-single-edit { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
+  .timeline-single-edit-days { display: flex; flex: 0 0 min(120px, 30%); flex-direction: column; gap: 6px; min-width: 0; }
+  .timeline-single-edit-days .day { width: 100%; min-width: 0; padding: 4px; text-align: center; white-space: normal; overflow-wrap: anywhere; }
+  .timeline-single-edit-timeline { flex: 1; min-width: 0; }
   .day.today { box-shadow: inset 0 0 0 2px var(--primary-color); }
   .day.on { background: var(--primary-color); color: var(--text-primary-color, #fff); }
   .day.src { opacity: .35; }
   .day .dot { position: absolute; top: 6px; right: 6px; width: 8px; height: 8px; border-radius: 50%; background: var(--warning-color, #ffa600); }
+  .timeline-overview { display: flex; flex-direction: column; gap: 12px; }
+  .timeline-group { display: grid; grid-template-columns: minmax(0, min(120px, 30%)) minmax(0, 1fr); align-items: center; gap: 0 8px; }
+  .timeline-overview.editing .timeline-group, .timeline-overview.has-selection .timeline-group { transition: opacity .15s ease; }
+  .timeline-overview.editing .timeline-group.dimmed, .timeline-overview.has-selection .timeline-group.dimmed { opacity: .38; }
+  .timeline-group-toggle { position: relative; display: flex; align-items: center; justify-content: center; min-width: 0; min-height: 40px; padding: 4px 8px; border-radius: 10px; background: var(--secondary-background-color); color: inherit; font: inherit; font-weight: 500; text-align: center; overflow-wrap: anywhere; }
+  .timeline-group-toggle.selected { background: var(--primary-color); color: var(--text-primary-color, #fff); }
+  .timeline-group-toggle .dot { position: absolute; top: 4px; right: 4px; width: 7px; height: 7px; border-radius: 50%; background: var(--warning-color, #ffa600); }
+  .timeline-selection-details { min-width: 0; padding-top: 4px; }
   .timeline { position: relative; display: flex; height: 34px; border-radius: 10px; overflow: hidden; }
+  .timeline-group .timeline { height: 30px; }
+  .timeline-group .ticks { grid-column: 2; margin-top: -4px; }
+  .timeline-unavailable { grid-column: 2; color: var(--secondary-text-color); font-size: .85rem; }
   .seg { display: flex; align-items: center; justify-content: center; color: #fff; font-size: .8rem; font-weight: 500; overflow: hidden; white-space: nowrap; border-right: 1px solid rgba(0,0,0,.25); }
   .seg:last-of-type { border-right: none; }
   .now { position: absolute; top: 0; bottom: 0; width: 3px; margin-left: -1px; background: var(--primary-text-color); box-shadow: 0 0 0 1px var(--card-background-color, #000); }
@@ -1992,6 +2079,8 @@ const STYLE = `<style>
   .primary { min-height: var(--shp-touch); border-radius: var(--shp-radius); background: var(--primary-color); color: var(--text-primary-color, #fff); font-weight: 500; padding: 0 16px; flex: 2; }
   .wide { width: 100%; }
   .savebar { position: sticky; bottom: 0; display: flex; gap: 8px; padding-top: 4px; background: var(--ha-card-background, var(--card-background-color)); }
+  .schedule-savebar > button { flex: 1; min-width: 0; padding: 0 10px; }
+  .schedule-savebar > .primary { border: 1px solid transparent; }
   .msg { padding: 10px 12px; border-radius: 10px; background: var(--secondary-background-color); font-size: .9rem; cursor: pointer; }
   .msg.error { background: rgba(219,68,55,.15); color: var(--error-color, #db4437); }
   .link { text-decoration: underline; color: inherit; padding: 0 0 0 4px; }

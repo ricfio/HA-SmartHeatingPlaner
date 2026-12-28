@@ -1,4 +1,5 @@
 {
+  "ui.all_timelines": "Všechny časové osy",
   "ui.tp_temperature_sensor": "Teplotní senzor",
   "ui.tp_source_local": "Místní",
   "ui.tp_source_remote": "Vzdálený",
