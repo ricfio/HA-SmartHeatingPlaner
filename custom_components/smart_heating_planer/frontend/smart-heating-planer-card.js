@@ -224,7 +224,6 @@ class SmartHeatingPlanerCard extends HTMLElement {
     this._couplingsOpen = false;
     this._plannerOpen = true;
     this._plannerEditing = false;
-    this._showAllTimelinesWhileEditing = false;
     this._scheduleGrouping = { all: false, workdays: false, weekend: false };
     this._preparedEditSelection = null;
     this.shadowRoot.addEventListener("click", (ev) => this._onClick(ev));
@@ -1338,9 +1337,6 @@ class SmartHeatingPlanerCard extends HTMLElement {
           this._day = value;
         }
         return this._render();
-      case "toggle-edit-timelines":
-        this._showAllTimelinesWhileEditing = !this._showAllTimelinesWhileEditing;
-        return this._render();
       case "schedule-grouping":
         if (!this._plannerEditing) return;
         if (value === "all") {
@@ -1383,7 +1379,6 @@ class SmartHeatingPlanerCard extends HTMLElement {
         if (!this._plannerEditing) {
           this._day ??= JS_DAY[new Date().getDay()];
           this._scheduleGrouping = this._automaticGrouping();
-          this._showAllTimelinesWhileEditing = true;
         }
         this._plannerEditing = !this._plannerEditing;
         this._preparedEditSelection = null;
@@ -1547,9 +1542,8 @@ class SmartHeatingPlanerCard extends HTMLElement {
     return tr("ui.plan_until_midnight_short", { temp: fmtTemp(slots[i].temp) });
   }
 
-  _renderTimelineOverview(scheduleGroups, showAllTimelines, selectionActive) {
-    if (this._plannerEditing && !showAllTimelines) return "";
-    return `<div class="timeline-overview ${showAllTimelines ? "editing" : ""} ${selectionActive ? "has-selection" : ""}">${scheduleGroups.map((group) => {
+  _renderTimelineOverview(scheduleGroups, selectionActive) {
+    return `<div class="timeline-overview ${this._plannerEditing ? "editing" : ""} ${selectionActive ? "has-selection" : ""}">${scheduleGroups.map((group) => {
       const label = this._dayGroupLabel(group);
       const groupSlots = this._slots(group[0]);
       const selected = this._day !== null && group.includes(this._day);
@@ -1571,7 +1565,6 @@ class SmartHeatingPlanerCard extends HTMLElement {
         <div class="timeline-edit-settings">
           <div class="schedule-grouping">
             ${[["workdays", "ui.weekdays"], ["weekend", "ui.weekend"], ["all", "ui.all"]].map(([group, label]) => `<button class="chip ${grouping[group] ? "on" : ""}" data-action="schedule-grouping" data-value="${group}" aria-pressed="${grouping[group]}">${esc(tr(label))}</button>`).join("")}
-            <button class="chip edit-timelines-toggle ${this._showAllTimelinesWhileEditing ? "on" : ""}" data-action="toggle-edit-timelines" aria-pressed="${this._showAllTimelinesWhileEditing}" title="${esc(tr("ui.all_timelines"))}" aria-label="${esc(tr("ui.all_timelines"))}"><ha-icon icon="mdi:view-grid-outline"></ha-icon><span>${esc(tr("ui.all_timelines"))}</span></button>
           </div>
         </div>
         <div class="timeline-edit-controls">
@@ -1609,7 +1602,6 @@ class SmartHeatingPlanerCard extends HTMLElement {
     }
     const plannerHeader = `<div class="collapsible-header ${this._plannerOpen ? "open" : ""}"><span data-action="toggle-schedule">${esc(tr("ui.weekly_schedule"))}</span></div>`;
     if (!this._plannerOpen) return "";
-    const today = JS_DAY[new Date().getDay()];
     const dirty = this._dirtyDays();
     const scheduleGroups = this._scheduleGroups();
     const plannerDay = this._plannerDay();
@@ -1618,14 +1610,8 @@ class SmartHeatingPlanerCard extends HTMLElement {
     const slots = this._slots(selectedDay);
     const selectedLabel = this._dayGroupLabel(selectedDays);
     const dayLong = DAYS.find((d) => d.key === selectedDay).long;
-    const grouping = this._plannerEditing ? this._scheduleGrouping : this._automaticGrouping();
-    const showAllTimelines = this._plannerEditing && this._showAllTimelinesWhileEditing;
-    const timelineSelectionActive = this._day !== null && (!this._plannerEditing || showAllTimelines);
-    const showGroupButtons = scheduleGroups.length > 1 || grouping.all;
-    const groupButtons = showGroupButtons
-      ? `<div class="timeline-single-edit-days">${scheduleGroups.map((group) => `<button class="day ${this._day !== null && group.includes(this._day) ? "on" : ""} ${group.includes(today) ? "today" : ""}" data-action="view-group" data-value="${group[0]}">${esc(this._dayGroupLabel(group))}${group.some((day) => this._isDirty(day)) ? '<i class="dot"></i>' : ""}</button>`).join("")}</div>`
-      : "";
-    const timelineOverview = this._renderTimelineOverview(scheduleGroups, showAllTimelines, timelineSelectionActive);
+    const timelineSelectionActive = this._day !== null;
+    const timelineOverview = this._renderTimelineOverview(scheduleGroups, timelineSelectionActive);
     const timelineActions = this._renderTimelineActions(Boolean(slots));
     const selectedSchedule = this._renderSelectedSchedule(slots, selectedDays, dayLong, selectedLabel);
 
@@ -1633,7 +1619,6 @@ class SmartHeatingPlanerCard extends HTMLElement {
       ${plannerHeader}
       ${this._renderPrograms()}
       ${timelineOverview}
-      ${slots && this._plannerEditing && !showAllTimelines ? `<div class="timeline-single-edit ${showGroupButtons ? "has-selector" : ""}">${groupButtons}<div class="timeline-single-edit-timeline">${this._renderTimeline(slots, selectedDays)}</div></div>` : ""}
       ${timelineActions}
       ${selectedSchedule}
       ${this._renderMessage()}
@@ -2035,7 +2020,6 @@ const STYLE = `<style>
   .timeline-edit-settings { flex: 1 1 240px; min-width: 0; }
   .timeline-edit-settings .schedule-grouping { width: 100%; gap: 4px; }
   .timeline-edit-controls { display: flex; align-items: center; gap: 4px; margin-left: auto; flex: none; }
-  .timeline-edit-actions-row .edit-timelines-toggle { display: inline-flex; align-items: center; gap: 4px; }
   .planner-features { display: flex; gap: 8px; margin: 8px 0; }
   .planner-feature { min-height: 38px; padding: 0 12px; border-radius: 999px; display: inline-flex; align-items: center; gap: 6px; background: var(--secondary-background-color); color: var(--secondary-text-color); font: inherit; }
   .planner-feature.on { background: color-mix(in srgb, var(--primary-color) 14%, var(--secondary-background-color)); color: var(--primary-color); }
@@ -2058,10 +2042,6 @@ const STYLE = `<style>
   .days.six-days .day { min-width: 0; padding: 0 1px; white-space: nowrap; }
   .days.six-days .day:last-child { font-size: .64rem; }
   .day { position: relative; min-height: var(--shp-touch); border-radius: 12px; background: var(--secondary-background-color); font-weight: 500; }
-  .timeline-single-edit { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
-  .timeline-single-edit-days { display: flex; flex: 0 0 min(120px, 30%); flex-direction: column; gap: 6px; min-width: 0; }
-  .timeline-single-edit-days .day { width: 100%; min-width: 0; padding: 4px; text-align: center; white-space: normal; overflow-wrap: anywhere; }
-  .timeline-single-edit-timeline { flex: 1; min-width: 0; }
   .day.today { box-shadow: inset 0 0 0 2px var(--primary-color); }
   .day.on { background: var(--primary-color); color: var(--text-primary-color, #fff); }
   .day.src { opacity: .35; }
@@ -2082,8 +2062,6 @@ const STYLE = `<style>
     .timeline-group { grid-template-columns: minmax(0, 1fr); gap: 4px 0; }
     .timeline-group-toggle { justify-self: start; width: fit-content; max-width: 100%; }
     .timeline-group .ticks, .timeline-unavailable { grid-column: 1; }
-    .timeline-edit-actions-row .edit-timelines-toggle { width: 40px; min-width: 40px; padding: 0; justify-content: center; }
-    .timeline-edit-actions-row .edit-timelines-toggle span { display: none; }
   }
   .seg { display: flex; align-items: center; justify-content: center; color: #fff; font-size: .8rem; font-weight: 500; overflow: hidden; white-space: nowrap; border-right: 1px solid rgba(0,0,0,.25); }
   .seg:last-of-type { border-right: none; }

@@ -74,11 +74,9 @@ try {
   assert(checkSelectedListPlacement(), "edit mode keeps its selected schedule below the action row");
   const actionRowGrouping = root.querySelector(".timeline-actions-row .schedule-grouping");
   assert(actionRowGrouping?.querySelectorAll("[data-action='schedule-grouping']").length === 3 &&
-    actionRowGrouping.querySelector("[data-action='toggle-edit-timelines']"), "all timeline controls share the edit action row");
-  click(".timeline-actions-row [data-action='toggle-edit-timelines']");
-  assert(!root.querySelector(".timeline-overview") && root.querySelector(".timeline-single-edit"), "timeline view toggle switches to the focused editor");
-  click(".timeline-actions-row [data-action='toggle-edit-timelines']");
-  assert(root.querySelector(".timeline-overview"), "timeline view toggle restores the full overview");
+    !root.querySelector("[data-action='toggle-edit-timelines']") &&
+    root.querySelectorAll(".timeline-overview .timeline-group").length === groupButtons().length,
+  "edit mode keeps every timeline visible with grouping controls in the action row");
 
   clickGroup(0);
   assert(selectedGroups().length === 1, "clicking the selected timeline cannot deselect it in edit mode");
@@ -109,8 +107,6 @@ try {
     cardSurface.style.width = "420px";
     await pause();
     assert(getComputedStyle(root.querySelector(".timeline-group")).gridTemplateColumns.trim().split(/\s+/).length === 2, "wide cards keep labels beside timelines");
-    const viewToggle = root.querySelector(".timeline-actions-row [data-action='toggle-edit-timelines']");
-    assert(getComputedStyle(viewToggle.querySelector("span")).display !== "none", "wide edit toolbar shows the timeline toggle label");
     const toolbar = root.querySelector(".timeline-actions-row");
     assert(toolbar.scrollWidth <= toolbar.clientWidth, "wide edit controls fit within the toolbar");
     cardSurface.style.width = "320px";
@@ -118,7 +114,7 @@ try {
     const row = root.querySelector(".timeline-group");
     assert(getComputedStyle(row).gridTemplateColumns.trim().split(/\s+/).length === 1, "narrow cards stack labels above timelines");
     assert(row.querySelector(".timeline").getBoundingClientRect().width >= row.getBoundingClientRect().width - 1, "narrow timelines use the full row width");
-    assert(getComputedStyle(viewToggle.querySelector("span")).display === "none" && viewToggle.getAttribute("aria-label"), "narrow edit toolbar keeps an accessible icon-only toggle");
+    assert(root.querySelectorAll(".timeline-edit-settings [data-action='schedule-grouping']").length === 3, "narrow edit toolbar keeps all grouping controls visible");
     assert(toolbar.scrollWidth <= toolbar.clientWidth, "narrow edit controls fit without horizontal overflow");
   } finally {
     cardSurface.style.width = originalWidth;

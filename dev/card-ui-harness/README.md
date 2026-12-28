@@ -10,7 +10,7 @@ Poi apri:
 
 <http://localhost:8000/dev/card-ui-harness/>
 
-Il selettore **Schedule preset** cambia i programmi mock per provare raggruppamenti da 1 a 7 timeline; il preset iniziale separa giorni feriali e weekend. Le timeline restano visibili; il pulsante a sinistra di ogni riga espande o chiude l’elenco delle relative fasce orarie. In modifica, **Tutte le timeline** alterna la timeline selezionata alla vista completa, con la selezione evidenziata.
+Il selettore **Schedule preset** cambia i programmi mock per provare raggruppamenti da 1 a 7 timeline; il preset iniziale separa giorni feriali e weekend. Le timeline restano visibili; il pulsante a sinistra di ogni riga espande o chiude l’elenco delle relative fasce orarie. In modifica restano visibili tutte le timeline, con i controlli di raggruppamento nella toolbar.
 
 La pagina importa direttamente il JavaScript della card dalla cartella `custom_components`, quindi ogni ricaricamento usa la versione corrente senza copiare o modificare file dell’harness.
 
