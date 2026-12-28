@@ -1547,6 +1547,52 @@ class SmartHeatingPlanerCard extends HTMLElement {
     return tr("ui.plan_until_midnight_short", { temp: fmtTemp(slots[i].temp) });
   }
 
+  _renderTimelineOverview(scheduleGroups, showAllTimelines, selectionActive) {
+    if (this._plannerEditing && !showAllTimelines) return "";
+    return `<div class="timeline-overview ${showAllTimelines ? "editing" : ""} ${selectionActive ? "has-selection" : ""}">${scheduleGroups.map((group) => {
+      const label = this._dayGroupLabel(group);
+      const groupSlots = this._slots(group[0]);
+      const selected = this._day !== null && group.includes(this._day);
+      const activeSelection = selectionActive && selected;
+      const hasDirtyDay = group.some((day) => this._isDirty(day));
+      return `<div class="timeline-group ${selectionActive ? activeSelection ? "selected" : "dimmed" : ""}">
+        <button class="timeline-group-toggle ${activeSelection ? "selected" : ""}" data-action="${this._plannerEditing ? "view-group" : "toggle-schedule-group"}" data-value="${group[0]}" ${this._plannerEditing ? `aria-pressed="${activeSelection}"` : `aria-expanded="${activeSelection}"`}>
+          ${esc(label)}${hasDirtyDay ? '<i class="dot"></i>' : ""}
+        </button>
+        ${groupSlots ? this._renderTimeline(groupSlots, group) : `<div class="timeline-unavailable">${esc(tr("ui.day_unknown", { day: label }))}</div>`}
+      </div>`;
+    }).join("")}</div>`;
+  }
+
+  _renderTimelineActions(hasSlots) {
+    if (this._plannerEditing) {
+      return `<div class="planner-actions timeline-actions-row">
+        <button class="planner-edit planner-cancel" data-action="discard" title="${esc(tr("ui.discard"))}" aria-label="${esc(tr("ui.discard"))}"><ha-icon icon="mdi:close"></ha-icon></button>
+        <button class="planner-edit" data-action="edit-schedule" title="${esc(tr("ui.finish_editing"))}" aria-label="${esc(tr("ui.finish_editing"))}"><ha-icon icon="mdi:check"></ha-icon></button>
+      </div>`;
+    }
+    if (this._day === null || !hasSlots) return "";
+    return `<div class="planner-actions timeline-actions-row"><button class="planner-edit" data-action="edit-schedule" title="${esc(tr("ui.edit_schedule"))}" aria-label="${esc(tr("ui.edit_schedule"))}"><ha-icon icon="mdi:pencil"></ha-icon></button></div>`;
+  }
+
+  _renderSelectedSchedule(slots, selectedDays, dayLong, selectedLabel) {
+    if (!this._plannerEditing) {
+      if (this._day === null || !slots) return "";
+      return `<div class="timeline-selection-details"><div class="slots">${slots.map((slot, i) => this._renderSlot(slot, i, slots, true)).join("")}</div></div>`;
+    }
+    if (!slots) return `<div class="warn">${esc(tr("ui.day_unknown", { day: selectedLabel }))}</div>`;
+    if (this._day === null) return "";
+    return `<div class="slots">${slots.map((s, i) => this._renderSlot(s, i, slots)).join("")}</div>
+      <div class="row-actions">
+        <button class="ghost" data-action="add" ${slots.length >= this._entities.profile.maxSlots ? "disabled" : ""}>
+          <ha-icon icon="mdi:plus-circle-outline"></ha-icon>${tr("ui.add_slot")}</button>
+        ${selectedDays.length === 1 ? `<button class="ghost ${this._copyOpen ? "on" : ""}" data-action="copy-toggle">
+          <ha-icon icon="mdi:content-copy"></ha-icon>${esc(tr("ui.copy_day", { day: dayLong }))}</button>
+        ` : ""}
+      </div>
+      ${this._copyOpen && selectedDays.length === 1 ? this._renderCopy() : ""}`;
+  }
+
   _renderPlanner() {
     const e = this._entities;
     if (!Object.keys(e.days).length) {
@@ -1566,47 +1612,13 @@ class SmartHeatingPlanerCard extends HTMLElement {
     const grouping = this._plannerEditing ? this._scheduleGrouping : this._automaticGrouping();
     const showAllTimelines = this._plannerEditing && this._showAllTimelinesWhileEditing;
     const timelineSelectionActive = this._day !== null && (!this._plannerEditing || showAllTimelines);
-    const scheduleEditor = slots
-      ? `<div class="slots">${slots.map((s, i) => this._renderSlot(s, i, slots)).join("")}</div>
-         <div class="row-actions">
-           <button class="ghost" data-action="add" ${slots.length >= e.profile.maxSlots ? "disabled" : ""}>
-             <ha-icon icon="mdi:plus-circle-outline"></ha-icon>${tr("ui.add_slot")}</button>
-           ${selectedDays.length === 1 ? `<button class="ghost ${this._copyOpen ? "on" : ""}" data-action="copy-toggle">
-             <ha-icon icon="mdi:content-copy"></ha-icon>${esc(tr("ui.copy_day", { day: dayLong }))}</button>
-           ` : ""}
-         </div>
-         ${this._copyOpen && selectedDays.length === 1 ? this._renderCopy() : ""}`
-      : "";
-    const viewScheduleList = !this._plannerEditing && this._day !== null && slots
-      ? `<div class="timeline-selection-details"><div class="slots">${slots.map((slot, i) => this._renderSlot(slot, i, slots, true)).join("")}</div></div>`
-      : "";
-    const timelineActions = this._plannerEditing
-      ? `<div class="planner-actions timeline-actions-row">
-           <button class="planner-edit planner-cancel" data-action="discard" title="${esc(tr("ui.discard"))}" aria-label="${esc(tr("ui.discard"))}"><ha-icon icon="mdi:close"></ha-icon></button>
-           <button class="planner-edit" data-action="edit-schedule" title="${esc(tr("ui.finish_editing"))}" aria-label="${esc(tr("ui.finish_editing"))}"><ha-icon icon="mdi:check"></ha-icon></button>
-         </div>`
-      : this._day !== null && slots
-        ? `<div class="planner-actions timeline-actions-row"><button class="planner-edit" data-action="edit-schedule" title="${esc(tr("ui.edit_schedule"))}" aria-label="${esc(tr("ui.edit_schedule"))}"><ha-icon icon="mdi:pencil"></ha-icon></button></div>`
-        : "";
     const showGroupButtons = scheduleGroups.length > 1 || grouping.all;
     const groupButtons = showGroupButtons
       ? `<div class="timeline-single-edit-days">${scheduleGroups.map((group) => `<button class="day ${this._day !== null && group.includes(this._day) ? "on" : ""} ${group.includes(today) ? "today" : ""}" data-action="view-group" data-value="${group[0]}">${esc(this._dayGroupLabel(group))}${group.some((day) => this._isDirty(day)) ? '<i class="dot"></i>' : ""}</button>`).join("")}</div>`
       : "";
-    const timelineOverview = !this._plannerEditing || showAllTimelines
-      ? `<div class="timeline-overview ${showAllTimelines ? "editing" : ""} ${timelineSelectionActive ? "has-selection" : ""}">${scheduleGroups.map((group) => {
-          const label = this._dayGroupLabel(group);
-          const groupSlots = this._slots(group[0]);
-          const selected = this._day !== null && group.includes(this._day);
-          const activeSelection = timelineSelectionActive && selected;
-          const hasDirtyDay = group.some((day) => this._isDirty(day));
-          return `<div class="timeline-group ${timelineSelectionActive ? activeSelection ? "selected" : "dimmed" : ""}">
-            <button class="timeline-group-toggle ${activeSelection ? "selected" : ""}" data-action="${this._plannerEditing ? "view-group" : "toggle-schedule-group"}" data-value="${group[0]}" ${this._plannerEditing ? `aria-pressed="${activeSelection}"` : `aria-expanded="${activeSelection}"`}>
-              ${esc(label)}${hasDirtyDay ? '<i class="dot"></i>' : ""}
-            </button>
-            ${groupSlots ? this._renderTimeline(groupSlots, group) : `<div class="timeline-unavailable">${esc(tr("ui.day_unknown", { day: label }))}</div>`}
-          </div>`;
-        }).join("")}</div>`
-      : "";
+    const timelineOverview = this._renderTimelineOverview(scheduleGroups, showAllTimelines, timelineSelectionActive);
+    const timelineActions = this._renderTimelineActions(Boolean(slots));
+    const selectedSchedule = this._renderSelectedSchedule(slots, selectedDays, dayLong, selectedLabel);
 
     return `
       ${plannerHeader}
@@ -1618,7 +1630,7 @@ class SmartHeatingPlanerCard extends HTMLElement {
       ${timelineOverview}
       ${slots && this._plannerEditing && !showAllTimelines ? `<div class="timeline-single-edit ${showGroupButtons ? "has-selector" : ""}">${groupButtons}<div class="timeline-single-edit-timeline">${this._renderTimeline(slots, selectedDays)}</div></div>` : ""}
       ${timelineActions}
-      ${this._plannerEditing ? slots ? this._day !== null ? scheduleEditor : "" : `<div class="warn">${esc(tr("ui.day_unknown", { day: selectedLabel }))}</div>` : viewScheduleList}
+      ${selectedSchedule}
       ${this._renderMessage()}
       ${
         this._plannerEditing || dirty.length || this._saving
