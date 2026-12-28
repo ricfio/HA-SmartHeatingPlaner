@@ -4,7 +4,7 @@
     const url = typeof input === "string" ? input : input.url;
     if (url.startsWith("/smart_heating_planer_translations/card/")) {
       const file = url.split("/smart_heating_planer_translations/card/")[1].split("?")[0];
-      return nativeFetch(`/custom_components/smart_heating_planer/translations/card/${file}`, init);
+      return nativeFetch(`/custom_components/smart_heating_planer/translations/card/${file}`, { ...init, cache:"no-store" });
     }
     return nativeFetch(input, init);
   };

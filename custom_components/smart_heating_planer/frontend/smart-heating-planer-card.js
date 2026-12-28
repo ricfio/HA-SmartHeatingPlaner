@@ -420,6 +420,8 @@ class SmartHeatingPlanerCard extends HTMLElement {
       else if (domain === "switch") await this._call("switch", value ? "turn_on" : "turn_off", { entity_id: id });
     } catch (err) {
       this._showError(err);
+    } finally {
+      this._deviceDialog?._renderContent();
     }
   }
 
@@ -428,19 +430,34 @@ class SmartHeatingPlanerCard extends HTMLElement {
     if (m?.model !== "TP-WGZBA") return "";
     const c = m.controls || {};
     const states = this._hass.states;
-    const editable = ["hysteresis_high", "hysteresis_low", "temperature_sensor_select", "frost_protection_temperature", "local_temperature_calibration", "child_lock", "open_window"];
-    const labels = { hysteresis_high: "ui.tp_hysteresis_high", hysteresis_low: "ui.tp_hysteresis_low", temperature_sensor_select: "ui.tp_temperature_source", frost_protection_temperature: "ui.tp_frost_temperature", local_temperature_calibration: "ui.tp_calibration", child_lock: "ui.tp_child_lock", open_window: "ui.tp_open_window" };
+    const editable = ["temperature_sensor_select", "local_temperature_calibration", "frost_protection_temperature", "hysteresis_low", "hysteresis_high", "open_window", "child_lock"];
+    const labels = { hysteresis_high: "ui.tp_hysteresis_high", hysteresis_low: "ui.tp_hysteresis_low", temperature_sensor_select: "ui.tp_temperature_sensor", frost_protection_temperature: "ui.tp_frost_temperature", local_temperature_calibration: "ui.tp_calibration", child_lock: "ui.tp_child_lock", open_window: "ui.tp_open_window" };
     const readonlyLabels = { local_temperature: "ui.tp_local_temperature", external_temperature_input: "ui.tp_remote_temperature", ntc_temperature: "ui.tp_ntc_temperature", open_window_detected: "ui.tp_open_window_detected" };
+    const temperatureSourceLabels = { local_temperature: "ui.tp_local_temperature", remote_temperature: "ui.tp_remote_temperature", ntc_temperature: "ui.tp_ntc_temperature", remote_source_offline: "ui.tp_remote_source_offline" };
+    const temperatureSourceOptionLabels = { local_temperature: "ui.tp_source_local", remote_temperature: "ui.tp_source_remote", ntc_temperature: "ui.tp_source_ntc", remote_source_offline: "ui.tp_source_remote_unavailable" };
     const rows = editable.filter((key) => c[key] && states[c[key]]).map((key) => {
       const id = c[key], st = states[id], a = st.attributes || {}, domain = id.split(".")[0];
       const label = labels[key] ? tr(labels[key]) : a.friendly_name || key.replaceAll("_", " ");
+      const controlLabel = domain === "number" && a.unit_of_measurement ? `${label} (${a.unit_of_measurement})` : label;
       let control;
-      if (domain === "number") control = `<input class="field" type="number" min="${a.min ?? ""}" max="${a.max ?? ""}" step="${a.step ?? "any"}" value="${esc(st.state)}" data-action="device-number" data-entity="${id}">`;
-      else if (domain === "select") control = `<select class="field" data-action="device-select" data-entity="${id}">${(a.options || []).map((o) => `<option value="${esc(o)}" ${o === st.state ? "selected" : ""}>${esc(o)}</option>`).join("")}</select>`;
-      else control = `<button class="toggle ${st.state === "on" ? "on" : ""}" data-action="device-switch" data-entity="${id}" role="switch" aria-checked="${st.state === "on"}"><i></i></button>`;
-      return `<div class="device-row"><span>${esc(label)}</span>${control}</div>`;
+      if (domain === "number") {
+        control = `<input class="field" type="number" min="${a.min ?? ""}" max="${a.max ?? ""}" step="${a.step ?? "any"}" value="${esc(st.state)}" aria-label="${esc(controlLabel)}" data-action="device-number" data-entity="${id}">`;
+      }
+      else if (domain === "select") control = `<select class="field" aria-label="${esc(controlLabel)}" data-action="device-select" data-entity="${id}">${(a.options || []).map((o) => `<option value="${esc(o)}" ${o === st.state ? "selected" : ""}>${esc(temperatureSourceOptionLabels[o] ? tr(temperatureSourceOptionLabels[o]) : o)}</option>`).join("")}</select>`;
+      else control = `<button class="toggle ${st.state === "on" ? "on" : ""}" data-action="device-switch" data-entity="${id}" role="switch" aria-label="${esc(controlLabel)}" aria-checked="${st.state === "on"}"><i></i></button>`;
+      return `<div class="device-row"><span>${esc(controlLabel)}</span>${control}</div>`;
     }).join("");
     const source = c.temperature_sensor_select && states[c.temperature_sensor_select]?.state;
+    const sourceLabel = source && temperatureSourceLabels[source] ? tr(temperatureSourceLabels[source]) : source;
+    const selectedTemperatureLabel = source === "local_temperature"
+      ? tr("ui.tp_temperature_local")
+      : source === "remote_temperature"
+        ? tr("ui.tp_temperature_remote")
+        : source === "ntc_temperature"
+          ? tr("ui.tp_temperature_ntc")
+          : source
+            ? tr("ui.tp_temperature_from_source", { source: sourceLabel })
+            : tr("ui.tp_selected_temperature");
     const activeState = m.activeGroup && states[m.activeGroup];
     const activeProgram = activeState?.state;
     const climate = states[m.climate]?.attributes || {};
@@ -455,12 +472,18 @@ class SmartHeatingPlanerCard extends HTMLElement {
     if (!isNaN(remote) && (isNaN(selected) || Math.abs(remote - selected) > 0.05)) readonlyKeys.push("external_temperature_input");
     if (c.ntc_temperature && states[c.ntc_temperature] && !["unknown", "unavailable", "not_connected"].includes(states[c.ntc_temperature].state)) readonlyKeys.push("ntc_temperature");
     const readonly = readonlyKeys.filter((key) => key === "selected_temperature" || key === "active_program" || (c[key] && states[c[key]])).map((key) => {
-      if (key === "selected_temperature") return `<div class="device-row readonly"><span>${esc(tr("ui.tp_selected_temperature"))}</span><span>${esc(climate.current_temperature)} °C${source ? ` · ${esc(source)}` : ""}</span></div>`;
+      if (key === "selected_temperature") return `<div class="device-row readonly"><span>${esc(selectedTemperatureLabel)}</span><span>${esc(climate.current_temperature)} °C</span></div>`;
       const st = states[c[key]], a = st.attributes || {};
+      if (key === "open_window_detected" && (st.state === "on" || st.state === "off")) {
+        const detected = st.state === "on";
+        return `<div class="device-row readonly"><span>${esc(tr(readonlyLabels[key]))}</span><span class="reading-status ${detected ? "detected" : "not-detected"}"><ha-icon icon="mdi:${detected ? "window-open" : "check-circle-outline"}"></ha-icon>${esc(tr(detected ? "ui.tp_window_detected" : "ui.tp_window_not_detected"))}</span></div>`;
+      }
       return `<div class="device-row readonly"><span>${esc(readonlyLabels[key] ? tr(readonlyLabels[key]) : a.friendly_name || key.replaceAll("_", " "))}</span><span>${esc(st.state)}${a.unit_of_measurement ? ` ${esc(a.unit_of_measurement)}` : ""}</span></div>`;
     }).join("");
-    const activeControl = activeState ? `<div class="device-setting"><label>${esc(tr("ui.tp_active_program"))}</label><select class="field" data-action="active-program-select" aria-label="${esc(tr("ui.tp_active_program"))}">${(activeState.attributes.options || ["1", "2", "3"]).map((o) => `<option value="${esc(o)}" ${o === activeProgram ? "selected" : ""}>${esc(o)}</option>`).join("")}</select></div>` : "";
-    return rows || readonly || activeControl ? `<div class="section-title">${esc(tr("ui.tp_wgzba"))}</div><div class="device-controls">${activeControl}${rows}${readonly ? `<div class="ed-label">${esc(tr("ui.tp_current_values"))}</div>${readonly}` : ""}</div>` : "";
+    const activeControl = activeState ? `<label class="device-setting"><span>${esc(tr("ui.tp_active_program"))}</span><select class="field" data-action="active-program-select" aria-label="${esc(tr("ui.tp_active_program"))}">${(activeState.attributes.options || ["1", "2", "3"]).map((o) => `<option value="${esc(o)}" ${o === activeProgram ? "selected" : ""}>${esc(o)}</option>`).join("")}</select></label>` : "";
+    const settings = rows || activeControl ? `<section class="device-section"><div class="section-title">${esc(tr("ui.device_settings_short"))}</div><div class="device-controls">${activeControl}${rows}</div></section>` : "";
+    const values = readonly ? `<section class="device-section"><div class="section-title">${esc(tr("ui.tp_current_values"))}</div><div class="device-controls">${readonly}</div></section>` : "";
+    return settings + values;
   }
 
   // Boost depends on the thermostat: switch (Moes, Bosch …), select "temporary mode" (Sonoff) or preset "boost"
@@ -645,15 +668,26 @@ class SmartHeatingPlanerCard extends HTMLElement {
   async _activateProgram(group) {
     const active = this._displayedActiveProgram().group;
     if (active === group || !this._entities.activeGroup) return;
-    this._pendingActiveProgram = { group, at: Date.now() };
+    const at = Date.now();
+    const syncSchedule = !!(this._entities.profile.controls && this._entities.editGroup);
+    if (syncSchedule && this._dirtyDays().length && !confirm(tr("confirm.switch_program"))) return;
+    if (syncSchedule) this._drafts = {};
+    this._pendingActiveProgram = { group, at };
+    if (syncSchedule) this._pendingProgram = { group, at };
     this._message = null;
     this._render();
     clearTimeout(this._activeProgramTimer);
     this._activeProgramTimer = setTimeout(() => this._render(), PROGRAM_TIMEOUT_MS + 100);
+    if (syncSchedule) {
+      clearTimeout(this._programTimer);
+      this._programTimer = setTimeout(() => this._render(), PROGRAM_TIMEOUT_MS + 100);
+    }
     try {
       await this._call("select", "select_option", { entity_id: this._entities.activeGroup, option: group });
+      if (syncSchedule) await this._call("select", "select_option", { entity_id: this._entities.editGroup, option: group });
     } catch (err) {
       this._pendingActiveProgram = null;
+      if (syncSchedule) this._pendingProgram = null;
       this._showError(err);
     }
   }
@@ -1184,7 +1218,9 @@ class SmartHeatingPlanerCard extends HTMLElement {
     switch (action) {
       case "target-down": return this._changeTarget(-1);
       case "target-up": return this._changeTarget(1);
-      case "hvac": return this._setHvacMode(value);
+      case "hvac":
+        if (value === "auto" && el.classList.contains("on")) return this._openProgramPicker();
+        return this._setHvacMode(value);
       case "program": return this._selectProgram(value);
       case "active-program": return this._activateProgram(value);
       case "active-program-dialog": return this._openProgramPicker();
@@ -1290,6 +1326,7 @@ class SmartHeatingPlanerCard extends HTMLElement {
     const unavailable = st.state === "unavailable" || st.state === "unknown";
     const isOff = st.state === "off";
     const now = this._planNow();
+    const activeProgram = this._displayedActiveProgram().group;
 
     return `
       <div class="head">
@@ -1299,7 +1336,7 @@ class SmartHeatingPlanerCard extends HTMLElement {
           ${this._entities.coupled ? `<ha-icon class="link-icon" icon="mdi:link-variant" title="${esc(this._couplingTooltip())}"></ha-icon>` : ""}
         </button>
         <div class="head-actions">
-          <button class="settings" data-action="device-settings" title="${esc(tr("ui.device_settings"))}" aria-label="${esc(tr("ui.device_settings"))}"><ha-icon icon="mdi:tune-variant"></ha-icon><span>${esc(tr("ui.device_settings_short"))}</span></button>
+          <button class="settings" data-action="device-settings" title="${esc(tr("ui.device_settings"))}" aria-label="${esc(tr("ui.device_settings"))}"><ha-icon icon="mdi:tune-variant"></ha-icon></button>
           <span class="badge ${esc(action || st.state)}">${esc(ACTION_KEYS.includes(action) ? tr(`action.${action}`) : unavailable ? tr("ui.unreachable") : st.state)}</span>
         </div>
       </div>
@@ -1319,7 +1356,7 @@ class SmartHeatingPlanerCard extends HTMLElement {
       </div>
       <div class="modes">
         ${modes.map((m) => {
-          return `<button class="mode ${st.state === m ? "on" : ""}" data-action="hvac" data-value="${m}"><ha-icon icon="${HVAC_ICONS[m]}"></ha-icon>${tr(`hvac.${m}`)}</button>`;
+          return `<button class="mode ${st.state === m ? "on" : ""}" data-action="hvac" data-value="${m}"><ha-icon icon="${HVAC_ICONS[m]}"></ha-icon>${tr(`hvac.${m}`)}${m === "auto" && activeProgram ? `<span class="mode-program-number">${esc(activeProgram)}</span>` : ""}</button>`;
         }).join("")}
       </div>
       ${this._renderFoot(st, now)}
@@ -1335,9 +1372,10 @@ class SmartHeatingPlanerCard extends HTMLElement {
       ? `<span class="cond-active" title="${esc(tr("ui.condition_active", { when: this._ruleSummary(activeRule).when }))}"><ha-icon icon="mdi:auto-mode"></ha-icon></span>`
       : "<span></span>";
     const activeProgram = this._displayedActiveProgram().group;
-    const programButton = activeProgram ? `<div class="program-footer-control"><button class="program-icon" data-action="open-planner" title="${esc(tr("ui.open_schedule"))}" aria-label="${esc(tr("ui.open_schedule"))}"><ha-icon icon="mdi:calendar-clock"></ha-icon></button><button class="program-number ${st.state === "auto" ? "on" : ""}" data-action="active-program-dialog" title="${esc(tr("ui.program_active"))}" aria-label="${esc(tr("ui.program_active"))}">${esc(activeProgram)}</button></div>` : "<span></span>";
-    if (!b && !activeRule) return plan || activeProgram ? `<div class="foot">${programButton}<div class="plan-now">${plan}</div><span></span></div>` : "";
-    if (!b) return `<div class="foot">${programButton}<div class="plan-now">${plan}</div>${indicator}</div>`;
+    const programButton = activeProgram ? `<div class="program-footer-control"><button class="program-icon ${st.state === "auto" ? "on" : ""}" data-action="open-planner" title="${esc(tr("ui.open_schedule"))}" aria-label="${esc(tr("ui.open_schedule"))}"><ha-icon icon="mdi:calendar-clock"></ha-icon></button></div>` : "<span></span>";
+    const footerNav = `<div class="footer-nav-group">${programButton}</div>`;
+    if (!b && !activeRule) return plan || activeProgram ? `<div class="foot">${footerNav}<div class="plan-now">${plan}</div><span></span></div>` : "";
+    if (!b) return `<div class="foot">${footerNav}<div class="plan-now">${plan}</div>${indicator}</div>`;
     // Only lock if the boost entity itself is gone – the thermostat may still report "unknown"
     const unavailable = this._hass.states[b.id]?.state === "unavailable";
     const shown = this._displayedBoost();
@@ -1345,7 +1383,7 @@ class SmartHeatingPlanerCard extends HTMLElement {
     const left = cd && Number(cd.state) > 0 ? `${cd.state} ${cd.attributes.unit_of_measurement || ""}`.trim() : "";
     return `
       <div class="foot">
-        ${programButton}
+        ${footerNav}
         <div class="plan-now">${plan}</div>
         <button class="boost ${shown.on ? "on" : ""} ${shown.pending ? "pending" : ""}" data-action="boost"
           aria-pressed="${shown.on}" title="${shown.on ? tr("ui.boost_stop") : tr("ui.boost_start")}" ${unavailable ? "disabled" : ""}>
@@ -1379,8 +1417,8 @@ class SmartHeatingPlanerCard extends HTMLElement {
     if (!Object.keys(e.days).length) {
       return `<div class="warn">${esc(tr("ui.no_schedule_entities"))}</div>${this._renderMessage()}`;
     }
-    const plannerHeader = `<div class="collapsible-header ${this._plannerOpen ? "open" : ""}" data-action="toggle-schedule"><span>${esc(tr("ui.weekly_schedule"))}</span><ha-icon icon="mdi:chevron-${this._plannerOpen ? "up" : "down"}"></ha-icon></div>`;
-    if (!this._plannerOpen) return plannerHeader;
+    const plannerHeader = `<div class="collapsible-header ${this._plannerOpen ? "open" : ""}"><span data-action="toggle-schedule">${esc(tr("ui.weekly_schedule"))}</span><div class="planner-actions">${this._plannerEditing ? `<button class="planner-edit planner-cancel" data-action="discard" title="${esc(tr("ui.discard"))}" aria-label="${esc(tr("ui.discard"))}"><ha-icon icon="mdi:close"></ha-icon></button>` : ""}<button class="planner-edit" data-action="edit-schedule" title="${esc(tr(this._plannerEditing ? "ui.finish_editing" : "ui.edit_schedule"))}" aria-label="${esc(tr(this._plannerEditing ? "ui.finish_editing" : "ui.edit_schedule"))}"><ha-icon icon="mdi:${this._plannerEditing ? "check" : "pencil"}"></ha-icon></button></div></div>`;
+    if (!this._plannerOpen) return "";
     const today = JS_DAY[new Date().getDay()];
     const slots = this._slots(this._day);
     const dirty = this._dirtyDays();
@@ -1399,13 +1437,13 @@ class SmartHeatingPlanerCard extends HTMLElement {
         slots
           ? `${this._renderTimeline(slots)}
              <div class="slots">${slots.map((s, i) => this._renderSlot(s, i, slots)).join("")}</div>
-             <div class="row-actions">
+             ${this._plannerEditing ? `<div class="row-actions">
                <button class="ghost" data-action="add" ${slots.length >= e.profile.maxSlots ? "disabled" : ""}>
                  <ha-icon icon="mdi:plus-circle-outline"></ha-icon>${tr("ui.add_slot")}</button>
                <button class="ghost ${this._copyOpen ? "on" : ""}" data-action="copy-toggle">
                  <ha-icon icon="mdi:content-copy"></ha-icon>${esc(tr("ui.copy_day", { day: dayLong }))}</button>
              </div>
-             ${this._copyOpen ? this._renderCopy() : ""}`
+             ${this._copyOpen ? this._renderCopy() : ""}` : ""}`
           : `<div class="warn">${esc(tr("ui.day_unknown", { day: dayLong }))}</div>`
       }
       ${this._renderMessage()}
@@ -1419,14 +1457,13 @@ class SmartHeatingPlanerCard extends HTMLElement {
              </div>`
           : ""
       }
+      <div class="planner-features"><button class="planner-feature ${this._conditionsOpen ? "on" : ""}" data-action="toggle-conditions"><ha-icon icon="mdi:playlist-check"></ha-icon>${esc(tr("ui.conditions"))}</button><button class="planner-feature ${this._couplingsOpen ? "on" : ""}" data-action="toggle-groups"><ha-icon icon="mdi:link-variant"></ha-icon>${esc(tr("ui.groups"))}</button></div>
     `;
   }
 
   _renderConditions() {
     if (this._rules === null) return "";
-    if (!this._conditionsOpen) {
-      return `<div class="collapsible-header" data-action="toggle-conditions"><span>${esc(tr("ui.conditions"))}</span><ha-icon icon="mdi:chevron-down"></ha-icon></div>`;
-    }
+    if (!this._conditionsOpen) return "";
     const rules = this._myRules();
     const d = this._ruleDraft;
     const msg = this._condMessage
@@ -1434,7 +1471,6 @@ class SmartHeatingPlanerCard extends HTMLElement {
       : "";
     const hasOffRules = (this._rules || []).some((r) => r.mode === "off");
     return `
-      <div class="collapsible-header open" data-action="toggle-conditions"><span>${esc(tr("ui.conditions"))}</span><ha-icon icon="mdi:chevron-up"></ha-icon></div>
       ${hasOffRules ? this._renderOverride() : ""}
       ${
         rules.length
@@ -1566,15 +1602,12 @@ class SmartHeatingPlanerCard extends HTMLElement {
 
   _renderCouplingsSection() {
     if (this._couplings === null) return "";
-    if (!this._couplingsOpen) {
-      return `<div class="collapsible-header" data-action="toggle-groups"><span>${esc(tr("ui.groups"))}</span><ha-icon icon="mdi:chevron-down"></ha-icon></div>`;
-    }
+    if (!this._couplingsOpen) return "";
     const d = this._couplingDraft;
     const msg = this._couplingMessage
       ? `<div class="msg ${this._couplingMessage.error ? "error" : ""}">${esc(this._couplingMessage.text)}</div>`
       : "";
     return `
-      <div class="collapsible-header open" data-action="toggle-groups"><span>${esc(tr("ui.groups"))}</span><ha-icon icon="mdi:chevron-up"></ha-icon></div>
       ${
         this._couplings.length
           ? `<div class="rules">${this._couplings.map((c) => this._renderCoupling(c)).join("")}</div>`
@@ -1647,21 +1680,14 @@ class SmartHeatingPlanerCard extends HTMLElement {
     const shown = this._displayedProgram();
     const activeProgram = this._displayedActiveProgram().group;
     const chips = (action, selected, pending) => options.map((o) =>
-      `<button class="chip ${selected === o ? "on" : ""} ${o === activeProgram ? "active-reference" : ""} ${pending && selected === o ? "pending" : ""}" data-action="${action}" data-value="${esc(o)}" ${this._plannerEditing ? "" : "disabled"}>${esc(o)}</button>`,
+      `<button class="chip program-chip ${selected === o ? "on" : ""} ${o === activeProgram ? "active-reference" : ""} ${pending && selected === o ? "pending" : ""}" data-action="${action}" data-value="${esc(o)}" ${selected === o ? "disabled" : ""}>${esc(o)}</button>`,
     ).join("");
-    const mismatch = !shown.pending && edit && edit !== active.state;
     return `
       <div class="programs">
         ${chips("program", shown.group, shown.pending)}
-        <button class="planner-edit" data-action="edit-schedule" title="${esc(tr(this._plannerEditing ? "ui.finish_editing" : "ui.edit_schedule"))}"><ha-icon icon="mdi:${this._plannerEditing ? "check" : "pencil"}"></ha-icon></button>
+        ${shown.group ? `<button class="activate-program ${shown.group === activeProgram ? "current" : "mismatch"}" data-action="active-program" data-value="${esc(shown.group)}" title="${esc(tr(shown.group === activeProgram ? "ui.current_program" : "ui.activate_program"))}" ${shown.group === activeProgram ? "disabled" : ""}><ha-icon icon="mdi:${shown.group === activeProgram ? "check-circle-outline" : "play-circle-outline"}"></ha-icon><span>${esc(tr(shown.group === activeProgram ? "ui.current_program" : "ui.activate_program"))}</span><b class="activate-program-number">${esc(shown.group)}</b></button>` : ""}
         ${shown.pending ? `<span class="hint">${tr("ui.transferring")}</span>` : ""}
       </div>
-      ${
-        mismatch
-          ? `<div class="msg error">${esc(tr("ui.program_mismatch", { edit, active: active.state }))}
-             <button class="link" data-action="edit-active">${tr("ui.show_active_program")}</button></div>`
-          : ""
-      }
     `;
   }
 
@@ -1745,8 +1771,9 @@ const STYLE = `<style>
   .title ha-icon { color: var(--state-climate-heat-color, #ff8100); }
   .title .link-icon { --mdc-icon-size: 16px; color: var(--secondary-text-color); margin-left: -4px; }
   .head-actions { display: flex; align-items: center; gap: 6px; }
-  .settings { min-height: 40px; padding: 0 10px; border-radius: 20px; color: var(--secondary-text-color); display: inline-flex; align-items: center; gap: 5px; }
+  .settings { width: 40px; height: 40px; padding: 0; border-radius: 50%; color: var(--secondary-text-color); display: inline-grid; place-items: center; }
   .settings:active { background: var(--secondary-background-color); }
+  .settings ha-icon { --mdc-icon-size: 21px; }
   .badge { font-size: .85rem; padding: 4px 12px; border-radius: 999px; background: var(--secondary-background-color); color: var(--secondary-text-color); white-space: nowrap; }
   .badge.heating, .badge.preheating { background: rgba(255,129,0,.18); color: var(--state-climate-heat-color, #ff8100); }
   .thermo { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 0; }
@@ -1759,6 +1786,7 @@ const STYLE = `<style>
   .current { margin-top: 6px; color: var(--secondary-text-color); }
   .modes { display: grid; grid-template-columns: repeat(auto-fit, minmax(80px, 1fr)); gap: 8px; }
   .mode { min-height: var(--shp-touch); border-radius: var(--shp-radius); background: var(--secondary-background-color); display: flex; align-items: center; justify-content: center; gap: 6px; }
+  .mode-program-number { width: 20px; height: 20px; box-sizing: border-box; border: 1px solid currentColor; border-radius: 50%; display: inline-grid; place-items: center; font-size: .7rem; font-weight: 700; line-height: 1; }
   .mode-wrap { position: relative; display: flex; min-width: 0; }
   .mode-wrap .mode { flex: 1; padding-right: 42px; }
   .mode-select { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); width: 32px; height: 32px; border: 0; border-left: 1px solid var(--divider-color); border-radius: 0 10px 10px 0; background: transparent; color: var(--secondary-text-color); font: inherit; color-scheme: light dark; }
@@ -1774,15 +1802,36 @@ const STYLE = `<style>
   .boost.pending { animation: shp-pulse 1s ease-in-out infinite; }
   .active-program-badge { justify-self: start; min-height: 40px; padding: 0 10px; border-radius: 999px; display: inline-flex; align-items: center; gap: 5px; background: var(--secondary-background-color); color: var(--secondary-text-color); font-weight: 500; }
   .active-program-badge ha-icon { --mdc-icon-size: 19px; }
+  .footer-nav-group { justify-self: start; display: inline-flex; align-items: center; gap: 2px; }
+  .footer-nav { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; color: var(--secondary-text-color); }
+  .footer-nav.on { color: var(--primary-color); background: color-mix(in srgb, var(--primary-color) 12%, transparent); }
+  .footer-nav ha-icon { --mdc-icon-size: 23px; }
   .program-footer-control { justify-self: start; display: inline-flex; align-items: center; gap: 4px; }
-  .program-icon { width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; color: var(--primary-text-color); }
-  .program-icon:active, .program-number:active { background: var(--secondary-background-color); }
+  .program-icon { position: relative; width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; color: var(--primary-text-color); }
+  .program-icon:active { background: var(--secondary-background-color); }
+  .program-icon.on { color: var(--primary-color); }
   .program-icon ha-icon { --mdc-icon-size: 26px; }
-  .program-number { width: 40px; height: 40px; padding: 0; border-radius: 50%; background: var(--secondary-background-color); color: var(--secondary-text-color); font-weight: 600; font-size: 1.05rem; }
-  .program-number.on { background: var(--primary-color); color: var(--text-primary-color, #fff); }
   .programs .planner-edit { margin-left: auto; }
+  .activate-program { width: auto; height: 40px; box-sizing: border-box; border: 0; padding: 0 10px 0 12px; border-radius: 999px; color: var(--primary-color); background: color-mix(in srgb, var(--primary-color) 10%, var(--secondary-background-color)); display: inline-flex; align-items: center; justify-content: center; gap: 6px; font: inherit; font-weight: 500; white-space: nowrap; }
+  .activate-program span { display: inline-flex; align-items: center; line-height: 1; }
+  .activate-program ha-icon { width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center; --mdc-icon-size: 22px; }
+  .programs .activate-program { margin-left: auto; }
+  .activate-program-number { width: 25px; height: 25px; border-radius: 50%; display: inline-grid; place-items: center; background: var(--primary-color); color: var(--text-primary-color, #fff); font-size: .82rem; }
+  .activate-program.current { margin-top: 0; opacity: 1; background: var(--secondary-background-color); color: var(--secondary-text-color); cursor: default; }
+  .activate-program.current .activate-program-number { background: var(--secondary-text-color); }
+  .activate-program.mismatch { background: rgba(219, 68, 55, .14); color: var(--error-color, #db4437); }
+  .activate-program.mismatch .activate-program-number { background: var(--error-color, #db4437); }
+  .activate-program:hover { background: color-mix(in srgb, var(--primary-color) 14%, var(--secondary-background-color)); }
+  .activate-program ha-icon { --mdc-icon-size: 22px; }
   .programs .chip.active-reference { box-shadow: inset 0 0 0 2px var(--primary-color); }
   .programs .chip.active-reference:not(.on) { color: var(--primary-color); }
+  .programs .program-chip { width: 42px; min-width: 42px; height: 42px; min-height: 42px; box-sizing: border-box; padding: 0; border: 2px solid transparent; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; }
+  .programs .program-chip:disabled { opacity: 1; }
+  .programs .program-chip:not(:disabled) { cursor: pointer; }
+  .programs .program-chip:not(:disabled):hover { background: color-mix(in srgb, var(--primary-color) 14%, var(--secondary-background-color)); }
+  .programs .program-chip.on { cursor: default; }
+  .programs .program-chip.active-reference { border: 2px solid var(--primary-color); }
+  .programs .program-chip.on.active-reference { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--primary-color) 55%, transparent); }
   .boost:active:not(:disabled) { transform: scale(.92); }
   .target.tap { border-radius: var(--shp-radius); padding: 6px 0; }
   .target.tap:active { background: var(--secondary-background-color); }
@@ -1791,7 +1840,12 @@ const STYLE = `<style>
   .collapsible-header { margin-top: 8px; padding: 12px 4px; border-top: 1px solid var(--divider-color); display: flex; align-items: center; justify-content: space-between; font-weight: 500; font-size: 1.05rem; cursor: pointer; }
   .collapsible-header ha-icon { color: var(--secondary-text-color); --mdc-icon-size: 22px; }
   .planner-actions { display: flex; align-items: center; gap: 4px; }
+  .planner-features { display: flex; gap: 8px; margin: 8px 0; }
+  .planner-feature { min-height: 38px; padding: 0 12px; border-radius: 999px; display: inline-flex; align-items: center; gap: 6px; background: var(--secondary-background-color); color: var(--secondary-text-color); font: inherit; }
+  .planner-feature.on { background: color-mix(in srgb, var(--primary-color) 14%, var(--secondary-background-color)); color: var(--primary-color); }
+  .planner-feature ha-icon { --mdc-icon-size: 19px; }
   .planner-edit { width: 40px; height: 40px; border-radius: 50%; color: var(--secondary-text-color); }
+  .planner-cancel { color: var(--error-color, var(--secondary-text-color)); }
   .programs { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .programs .label { color: var(--secondary-text-color); margin-right: 4px; }
   .program-select { min-height: 40px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--divider-color); background: var(--secondary-background-color); color: inherit; font: inherit; color-scheme: light dark; }
@@ -2046,7 +2100,7 @@ class SmartHeatingPlanerDeviceDialog extends HTMLElement {
 
   connectedCallback() {
     const root = this.attachShadow({ mode: "open" });
-    root.innerHTML = `${DIALOG_STYLE}<div class="backdrop"></div><div class="panel" role="dialog" aria-modal="true" aria-label="${esc(tr("ui.device_settings"))}"><div class="bar"><span>${esc(tr("ui.device_settings"))}</span><button class="close" aria-label="${esc(tr("ui.close"))}"><ha-icon icon="mdi:close"></ha-icon></button></div><div class="content"></div></div>`;
+    root.innerHTML = `${DIALOG_STYLE}<div class="backdrop"></div><div class="panel device-dialog" role="dialog" aria-modal="true" aria-label="${esc(tr("ui.device_settings"))}"><div class="bar"><span>${esc(tr("ui.device_settings"))}</span><button class="close" aria-label="${esc(tr("ui.close"))}"><ha-icon icon="mdi:close"></ha-icon></button></div><div class="content"></div></div>`;
     root.querySelector(".backdrop").addEventListener("click", () => this.close());
     root.querySelector(".close").addEventListener("click", () => this.close());
     root.querySelector(".content").addEventListener("click", (ev) => this._card?._onClick(ev));
@@ -2056,10 +2110,36 @@ class SmartHeatingPlanerDeviceDialog extends HTMLElement {
 
   _renderContent() {
     if (!this.shadowRoot || !this._card) return;
-    const state = this._hass.states[this._card._config.entity];
-    const model = this._card._entities?.members?.[0]?.model || "Unknown";
-    const firmware = Object.values(this._hass.states).find((s) => s.entity_id?.startsWith("update.") && s.attributes?.device_class === "firmware");
-    this.shadowRoot.querySelector(".content").innerHTML = `<div class="device-summary"><span>${esc(tr("ui.device_model"))}</span><strong>${esc(model)}</strong>${firmware ? `<span>${esc(tr("ui.device_firmware"))}</span><strong>${esc(firmware.attributes.installed_version || firmware.state)}</strong>` : ""}</div>${this._card._renderTPWGZBA() || `<div class="warn">${esc(tr("ui.device_no_settings"))}</div>`}`;
+    const member = this._card._entities?.members?.[0];
+    const deviceId = member?.climate && this._hass.entities?.[member.climate]?.device_id;
+    const device = deviceId && this._hass.devices?.[deviceId];
+    const model = member?.model || "—";
+    const manufacturer = device?.manufacturer || "—";
+    const firmware = Object.values(this._hass.states).find((s) =>
+      s.entity_id?.startsWith("update.") &&
+      s.attributes?.device_class === "firmware" &&
+      (!deviceId || this._hass.entities?.[s.entity_id]?.device_id === deviceId),
+    );
+    const information = `<section class="device-section"><div class="section-title">${esc(tr("ui.device_information"))}</div><div class="device-summary"><div class="device-meta"><span>${esc(tr("ui.device_manufacturer"))}</span><strong>${esc(manufacturer)}</strong></div><div class="device-meta"><span>${esc(tr("ui.device_model"))}</span><strong>${esc(model)}</strong></div>${firmware ? `<div class="device-meta"><span>${esc(tr("ui.device_firmware"))}</span><strong>${esc(firmware.attributes.installed_version || firmware.state)}</strong></div>` : ""}</div></section>`;
+    const settings = this._card._renderTPWGZBA() || `<div class="warn">${esc(tr("ui.device_no_settings"))}</div>`;
+    const content = this.shadowRoot.querySelector(".content");
+    const previousSwitchStates = new Map(
+      [...content.querySelectorAll('[data-action="device-switch"]')].map((el) => [el.dataset.entity, el.getAttribute("aria-checked") === "true"]),
+    );
+    content.innerHTML = `${information}${settings}`;
+    content.querySelectorAll('[data-action="device-switch"]').forEach((toggle) => {
+      const previous = previousSwitchStates.get(toggle.dataset.entity);
+      const current = toggle.getAttribute("aria-checked") === "true";
+      if (previous === undefined || previous === current) return;
+      toggle.classList.toggle("on", previous);
+      toggle.setAttribute("aria-checked", String(previous));
+      toggle.getBoundingClientRect();
+      requestAnimationFrame(() => {
+        if (!toggle.isConnected) return;
+        toggle.classList.toggle("on", current);
+        toggle.setAttribute("aria-checked", String(current));
+      });
+    });
   }
 
   close() {
@@ -2076,7 +2156,7 @@ class SmartHeatingPlanerProgramDialog extends HTMLElement {
     const state = id && this._hass.states[id];
     const active = this._card._displayedActiveProgram().group;
     const options = state?.attributes?.options || ["1", "2", "3"];
-    root.innerHTML = `${DIALOG_STYLE}<div class="backdrop"></div><div class="panel program-picker" role="dialog" aria-modal="true"><div class="bar"><span>${esc(tr("ui.program_active"))}</span><button class="close" aria-label="${esc(tr("ui.close"))}"><ha-icon icon="mdi:close"></ha-icon></button></div><div class="picker-content"><div class="picker-title">${esc(tr("ui.choose_active_program"))}</div><div class="picker-options">${options.map((o) => `<button class="program-choice ${active === o ? "selected" : ""}" data-program="${esc(o)}"><span>${esc(o)}</span>${active === o ? '<ha-icon icon="mdi:check"></ha-icon>' : ""}</button>`).join("")}</div></div></div>`;
+    root.innerHTML = `${DIALOG_STYLE}<div class="backdrop"></div><div class="panel program-picker" role="dialog" aria-modal="true"><div class="bar"><span>${esc(tr("ui.program_active"))}</span><button class="close" aria-label="${esc(tr("ui.close"))}"><ha-icon icon="mdi:close"></ha-icon></button></div><div class="picker-content"><div class="picker-title">${esc(tr("ui.choose_active_program"))}</div><div class="picker-options">${options.map((o) => `<button class="program-choice ${active === o ? "selected" : ""}" data-program="${esc(o)}" ${active === o ? "disabled" : ""}>${esc(o)}</button>`).join("")}</div></div></div>`;
     root.querySelector(".backdrop").addEventListener("click", () => this.close());
     root.querySelector(".close").addEventListener("click", () => this.close());
     root.querySelectorAll("[data-program]").forEach((el) => el.addEventListener("click", async () => { await this._card._activateProgram(el.dataset.program); this.close(); }));
@@ -2090,31 +2170,63 @@ const DIALOG_STYLE = `<style>
   .panel { position: relative; width: min(560px, 100%); max-height: 100%; max-height: 100dvh; overflow-y: auto; overscroll-behavior: contain;
     background: var(--ha-card-background, var(--card-background-color, #1c1c1c)); color: var(--primary-text-color);
     border-radius: 16px; box-shadow: 0 8px 32px rgba(0, 0, 0, .5); animation: shp-up .18s ease-out; }
+  .device-dialog { width: min(600px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow: hidden; display: flex; flex-direction: column; border-radius: 20px; }
   .bar { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; padding: 6px 6px 0 16px;
     background: inherit; font-weight: 500; font-size: 1.05rem; }
+  .device-dialog .bar { position: relative; flex: none; padding: 10px 12px 10px 20px; border-bottom: 1px solid var(--divider-color); font-size: 1.1rem; }
   .close { width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; border: none; background: none; color: inherit; cursor: pointer; }
   .close ha-icon { --mdc-icon-size: 26px; }
   .content { padding: 0 16px 16px; }
-  .device-summary { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; padding: 12px 0; color: var(--secondary-text-color); }
-  .device-summary strong { color: var(--primary-text-color); font-weight: 500; }
-  .section-title { margin-top: 8px; padding-top: 12px; border-top: 1px solid var(--divider-color); font-weight: 500; font-size: 1.05rem; }
-  .device-controls { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 14px; background: var(--secondary-background-color); }
-  .device-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; }
-  .device-row .field { max-width: 190px; min-height: 40px; font: inherit; padding: 0 10px; border-radius: 10px; border: 1px solid var(--divider-color); background: var(--card-background-color, var(--ha-card-background)); color: var(--primary-text-color); color-scheme: light dark; }
+  .device-dialog .content { display: flex; flex-direction: column; gap: 16px; padding: 20px; overflow-y: auto; }
+  .device-section { display: flex; flex-direction: column; gap: 9px; }
+  .device-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; color: var(--secondary-text-color); }
+  .device-meta { min-width: 0; padding: 12px 14px; border: 1px solid var(--divider-color); border-radius: 12px; background: var(--secondary-background-color); display: flex; flex-direction: column; gap: 4px; }
+  .device-meta span { color: var(--secondary-text-color); font-size: .74rem; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; }
+  .device-meta strong { color: var(--primary-text-color); font-size: .98rem; font-weight: 600; overflow-wrap: anywhere; }
+  .device-dialog .section-title { margin: 0; padding: 0 2px; border: 0; color: var(--secondary-text-color); font-size: .78rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+  .device-controls { display: flex; flex-direction: column; gap: 0; padding: 0; overflow: hidden; border: 1px solid var(--divider-color); border-radius: 14px; background: var(--secondary-background-color); }
+  .device-row, .device-setting { box-sizing: border-box; display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 58px; padding: 9px 14px; border-bottom: 1px solid var(--divider-color); font-size: .9rem; }
+  .device-row:not(.readonly), .device-setting { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 220px); gap: 12px; }
+  .device-row > span:first-child, .device-setting > span { color: var(--primary-text-color); font-weight: 500; }
+  .device-controls > :last-child { border-bottom: 0; }
+  .device-row .field, .device-setting .field { box-sizing: border-box; width: min(220px, 48%); min-width: 0; min-height: 42px; flex: 0 1 220px; font: inherit; padding: 0 11px; border-radius: 10px; border: 1px solid var(--divider-color); background: var(--card-background-color, var(--ha-card-background)); color: var(--primary-text-color); color-scheme: light dark; }
+  .device-row:not(.readonly) .field { width: 100%; min-width: 0; flex: none; }
+  .device-setting .field { width: 100%; min-width: 0; flex: none; }
+  .device-row .toggle { justify-self: end; }
   .device-row.readonly { color: var(--secondary-text-color); }
-  .device-row .toggle { position: relative; width: 52px; height: 32px; flex: none; border-radius: 999px; background: var(--disabled-color, #8a8a8a); }
-  .device-row .toggle i { position: absolute; top: 4px; left: 4px; width: 24px; height: 24px; border-radius: 50%; background: #fff; transition: transform .2s; }
-  .device-row .toggle.on { background: var(--primary-color); }
-  .device-row .toggle.on i { transform: translateX(20px); }
-  .ed-label { font-weight: 500; color: var(--secondary-text-color); font-size: .85rem; text-transform: uppercase; letter-spacing: .04em; }
-  .warn { padding: 12px 0; color: var(--secondary-text-color); }
+  .device-row.readonly > span:last-child { color: var(--primary-text-color); font-weight: 500; text-align: right; }
+  .reading-status { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 999px; font-size: .82rem; font-weight: 600; white-space: nowrap; }
+  .reading-status ha-icon { --mdc-icon-size: 17px; }
+  .reading-status.not-detected { background: var(--secondary-background-color); color: var(--secondary-text-color); }
+  .reading-status.detected { background: color-mix(in srgb, var(--error-color, #db4437) 14%, transparent); color: var(--error-color, #db4437); }
+  .device-setting { cursor: pointer; }
+  .device-row .toggle { position: relative; width: 46px; height: 26px; flex: none; padding: 0; border: 1px solid var(--divider-color); border-radius: 999px; background: var(--secondary-background-color); transition: background-color .22s cubic-bezier(.4, 0, .2, 1), border-color .22s cubic-bezier(.4, 0, .2, 1); }
+  .device-row .toggle i { position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: var(--secondary-text-color); box-shadow: 0 1px 3px rgba(0,0,0,.28); transition: transform .22s cubic-bezier(.4, 0, .2, 1), background-color .22s cubic-bezier(.4, 0, .2, 1); }
+  .device-row .toggle.on { border-color: var(--primary-color); background: var(--primary-color); }
+  .device-row .toggle.on i { background: var(--text-primary-color, #fff); transform: translateX(20px); }
+  .device-row .toggle:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; }
+  .device-dialog .warn { padding: 16px; border: 1px solid var(--divider-color); border-radius: 12px; color: var(--secondary-text-color); }
   .picker-options { display: flex; gap: 10px; padding: 16px; }
   .picker-content { padding: 0 16px 18px; }
   .picker-title { color: var(--secondary-text-color); font-size: .9rem; margin-bottom: 12px; }
-  .program-choice { min-width: 64px; min-height: 48px; padding: 0 14px; border-radius: 14px; border: 1px solid var(--divider-color); background: var(--secondary-background-color); color: var(--primary-text-color); display: inline-flex; align-items: center; justify-content: center; gap: 8px; font: inherit; font-weight: 600; }
+  .program-choice { width: 52px; height: 52px; padding: 0; border-radius: 50%; border: 1px solid var(--divider-color); background: var(--secondary-background-color); color: var(--primary-text-color); display: inline-flex; align-items: center; justify-content: center; gap: 8px; font: inherit; font-weight: 600; cursor: pointer; }
   .program-choice.selected { background: var(--primary-color); border-color: var(--primary-color); color: var(--text-primary-color, #fff); box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary-color) 28%, transparent); }
+  .program-choice.selected { cursor: default; }
+  .program-choice:not(:disabled):hover { background: color-mix(in srgb, var(--primary-color) 14%, var(--secondary-background-color)); border-color: var(--primary-color); }
   .program-choice ha-icon { --mdc-icon-size: 19px; }
-  @media (max-width: 600px) { .panel { width: 100%; height: 100%; max-height: none; border-radius: 0; } }
+  @media (max-width: 600px) {
+    .panel { width: 100%; height: 100%; max-height: none; border-radius: 0; }
+    .device-dialog { width: 100%; max-height: none; }
+    .device-dialog .content { padding: 16px; }
+  }
+  @media (max-width: 420px) {
+    .device-row:not(.readonly), .device-setting { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+    .device-row:not(.readonly) > span:first-child, .device-setting > span:first-child { grid-column: 1 / -1; }
+    .device-row .field, .device-setting .field { width: 100%; max-width: none; flex: none; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .device-row .toggle, .device-row .toggle i { transition: none; }
+  }
   @keyframes shp-fade { from { opacity: 0; } }
   @keyframes shp-up { from { transform: translateY(24px); opacity: 0; } }
 </style>`;
