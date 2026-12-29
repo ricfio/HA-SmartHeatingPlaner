@@ -47,15 +47,13 @@ try {
       return overview.nextElementSibling === actions && actions.nextElementSibling === editDays &&
         editDays.nextElementSibling === list;
     }
-    const rowActions = root.querySelector(".row-actions");
-    return Boolean(rowActions && overview.nextElementSibling === actions && actions.nextElementSibling === editDays &&
-      editDays.nextElementSibling === list && list.nextElementSibling === rowActions);
+    return overview.nextElementSibling === actions && actions.nextElementSibling === editDays &&
+      editDays.nextElementSibling === list;
   };
 
   await waitFor(() => groupButtons().length >= 2, "timeline groups to render");
   assert(root.querySelectorAll(".timeline-selection-details").length === 0, "view starts without a schedule list");
   assert(root.querySelectorAll(".timeline-actions-row").length === 0, "view starts without the timeline action row");
-  assert(root.querySelector(".timeline-selection-hint"), "view explains that a timeline must be selected before editing");
 
   clickGroup(0);
   assert(selectedGroups().length === 1 && selectedGroups()[0] === groupButtons()[0], "view selects exactly one timeline");
@@ -82,7 +80,6 @@ try {
   assert(selectedGroups().length === 0, "clicking the selected timeline deselects it in view mode");
   assert(root.querySelectorAll(".timeline-selection-details").length === 0, "deselecting hides the schedule list");
   assert(root.querySelectorAll(".timeline-actions-row").length === 0, "deselecting hides the timeline action row");
-  assert(root.querySelector(".timeline-selection-hint"), "deselecting restores the timeline-selection hint");
   await pause();
   assert(groupButtons().every((button) => getComputedStyle(button.closest(".timeline-group")).opacity === "1"), "all timelines return to full opacity");
 
@@ -106,7 +103,6 @@ try {
   const dayRow = root.querySelector(".timeline-edit-days");
   const editToolbar = root.querySelector(".timeline-actions-row");
   const slots = root.querySelector(".slots");
-  const slotActions = root.querySelector(".row-actions");
   const savebar = root.querySelector(".schedule-savebar");
   assert(editToolbar.previousElementSibling === root.querySelector(".timeline-overview") &&
     editToolbar.nextElementSibling === dayRow &&
@@ -114,8 +110,8 @@ try {
   "presets and edit/finish action share the first row above individual days");
   assert(root.querySelectorAll(".timeline-edit-days .day").length === 7 &&
     [...root.querySelectorAll(".timeline-edit-days .day")].every((button) => !button.disabled) &&
-    dayRow.nextElementSibling === slots && slots.nextElementSibling === slotActions &&
-    actionRowGrouping.parentElement === editToolbar && slotActions.nextElementSibling === savebar,
+    dayRow.nextElementSibling === slots && slots.nextElementSibling === savebar &&
+    actionRowGrouping.parentElement === editToolbar,
   "edit rows show grouping presets, individual days, then schedule slots");
   click(".timeline-actions-row .planner-action-button");
   await waitFor(() => !root.querySelector(".schedule-grouping"), "finish-editing action to exit edit mode");
@@ -163,8 +159,7 @@ try {
   assert(["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
     .every((day) => !editDayButton(day).classList.contains("on")) &&
     root.querySelectorAll(".slots .slot.readonly").length === root.querySelectorAll(".slots .slot").length &&
-    !root.querySelector(".slots [data-action='temp-up']") &&
-    root.querySelector(".row-actions [data-action='add']").disabled,
+    !root.querySelector(".slots [data-action='temp-up']"),
   "an empty day selection leaves the schedule read-only");
   click("[data-action='schedule-grouping'][data-value='workdays']");
 

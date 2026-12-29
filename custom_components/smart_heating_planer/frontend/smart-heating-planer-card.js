@@ -193,7 +193,6 @@ function serializeSchedule(slots, profile) {
   return parts.join(" ");
 }
 
-const cloneSlots = (slots) => slots.map((s) => ({ ...s }));
 const mergeAdjacentSlots = (slots) => slots.filter((slot, i) => i === 0 || slot.temp !== slots[i - 1].temp);
 
 class SmartHeatingPlanerCard extends HTMLElement {
@@ -202,8 +201,6 @@ class SmartHeatingPlanerCard extends HTMLElement {
     this.attachShadow({ mode: "open" });
     this._day = null; // null means no timeline is selected
     this._drafts = {}; // day → {slots, saved, savedAt}
-    this._copyOpen = false;
-    this._copyTargets = new Set();
     this._saving = false;
     this._message = null; // {text, error}
     this._pendingTarget = null; // {value, at}
@@ -1146,29 +1143,6 @@ class SmartHeatingPlanerCard extends HTMLElement {
     this._render();
   }
 
-  _addSlot() {
-    const slots = this._editableSlotsForSelection();
-    if (!slots || slots.length >= this._entities.profile.maxSlots) return;
-    // Insert into the largest gap, rounded to 15 minutes
-    let best = null;
-    slots.forEach((s, i) => {
-      const end = i + 1 < slots.length ? slots[i + 1].t : 1440;
-      if (!best || end - s.t > best.len) best = { start: s.t, len: end - s.t, temp: s.temp };
-    });
-    if (!best || best.len < 30) {
-      this._message = { text: tr("err.no_room"), error: true };
-      return this._render();
-    }
-    let t = best.start + Math.round(best.len / 2 / 15) * 15;
-    if (t <= best.start) t = best.start + 15;
-    for (const day of this._editDays()) {
-      this._drafts[day].slots.push({ t, temp: best.temp });
-      this._drafts[day].slots.sort((a, b) => a.t - b.t);
-    }
-    this._message = null;
-    this._render();
-  }
-
   _addSlotAfter(index) {
     const slots = this._editableSlotsForSelection();
     if (!slots || slots.length >= this._entities.profile.maxSlots || !slots[index]) return;
@@ -1220,36 +1194,6 @@ class SmartHeatingPlanerCard extends HTMLElement {
       }
       this._message = null;
     }
-    this._render();
-  }
-
-  _shiftSlotTime(index, delta) {
-    const slots = this._editableSlotsForSelection();
-    if (!slots || !slots[index]) return;
-    this._changeSlotTime(index, toHHMM(slots[index].t + delta * 15));
-  }
-
-  _changeSlotTimePart(index, part, value) {
-    const slots = this._editableSlotsForSelection();
-    if (!slots || !slots[index]) return;
-    const current = slots[index].t;
-    const hour = part === "hour" ? Number(value) : Math.floor(current / 60);
-    const minute = part === "minute" ? Number(value) : current % 60;
-    this._changeSlotTime(index, toHHMM(hour * 60 + minute));
-  }
-
-  _applyCopy() {
-    const sourceDay = this._plannerDay();
-    const source = this._slots(sourceDay);
-    if (!source) return;
-    for (const targetDay of this._copyTargets) {
-      if (targetDay === sourceDay) continue;
-      this._drafts[targetDay] = { slots: cloneSlots(source), saved: false };
-    }
-    const n = this._copyTargets.size;
-    this._copyOpen = false;
-    this._copyTargets = new Set();
-    this._message = n ? { text: tn("copied", n) } : null;
     this._render();
   }
 
@@ -1345,7 +1289,6 @@ class SmartHeatingPlanerCard extends HTMLElement {
       case "day":
         this._day = value;
         if (this._plannerEditing) this._editingDays = new Set(this._matchingScheduleDays(value));
-        this._copyOpen = false;
         return this._render();
       case "view-group":
         if (!this._scheduleGroups().some((group) => group[0] === value && group.includes(this._day))) {
@@ -1355,7 +1298,6 @@ class SmartHeatingPlanerCard extends HTMLElement {
             this._preparedEditSelection = null;
           }
         }
-        this._copyOpen = false;
         return this._render();
       case "toggle-schedule-group":
         if (this._plannerEditing) return;
@@ -1378,35 +1320,17 @@ class SmartHeatingPlanerCard extends HTMLElement {
           this._editingDays = days;
         }
         this._preparedEditSelection = null;
-        this._copyOpen = false;
         return this._render();
       case "toggle-edit-day":
         if (!this._plannerEditing) return;
         this._editingDays ||= new Set([this._day]);
         this._editingDays.has(value) ? this._editingDays.delete(value) : this._editingDays.add(value);
         this._preparedEditSelection = null;
-        this._copyOpen = false;
         return this._render();
       case "temp-down": return this._changeSlotTemp(index, -1);
       case "temp-up": return this._changeSlotTemp(index, 1);
       case "remove": return this._removeSlot(index);
-      case "add": return this._addSlot();
       case "add-after": return this._addSlotAfter(index);
-      case "time-down": return this._shiftSlotTime(index, -1);
-      case "time-up": return this._shiftSlotTime(index, 1);
-      case "copy-toggle":
-        this._copyOpen = !this._copyOpen;
-        this._copyTargets = new Set();
-        return this._render();
-      case "copy-day":
-        this._copyTargets.has(value) ? this._copyTargets.delete(value) : this._copyTargets.add(value);
-        return this._render();
-      case "copy-preset": {
-        const set = value === "work" ? WORKDAYS : value === "weekend" ? WEEKEND : DAYS.map((d) => d.key);
-        this._copyTargets = new Set(set.filter((d) => d !== this._plannerDay()));
-        return this._render();
-      }
-      case "copy-apply": return this._applyCopy();
       case "discard": return this._discard();
       case "save": return this._save();
       case "more-info": return this._moreInfo();
@@ -1976,25 +1900,6 @@ class SmartHeatingPlanerCard extends HTMLElement {
     `;
   }
 
-  _renderCopy() {
-    return `
-      <div class="copy">
-        <div class="copy-presets">
-          <button class="chip" data-action="copy-preset" data-value="work">${tr("ui.weekdays")}</button>
-          <button class="chip" data-action="copy-preset" data-value="weekend">${tr("ui.weekend")}</button>
-          <button class="chip" data-action="copy-preset" data-value="all">${tr("ui.all")}</button>
-        </div>
-        <div class="days">
-          ${DAYS.map((d) =>
-            d.key === this._plannerDay()
-              ? `<button class="day src" disabled>${d.short}</button>`
-              : `<button class="day ${this._copyTargets.has(d.key) ? "on" : ""}" data-action="copy-day" data-value="${d.key}">${d.short}</button>`,
-          ).join("")}
-        </div>
-        <button class="primary wide" data-action="copy-apply" ${this._copyTargets.size ? "" : "disabled"}>${tr("ui.apply")}</button>
-      </div>
-    `;
-  }
 }
 
 const STYLE = `<style>
@@ -2166,8 +2071,6 @@ const STYLE = `<style>
   .temp-step:hover { color: var(--primary-color); }
   .ghost { flex: 1; min-height: var(--shp-touch); border-radius: var(--shp-radius); border: 1px solid var(--divider-color); display: flex; align-items: center; justify-content: center; gap: 6px; padding: 0 10px; }
   .ghost.on { border-color: var(--primary-color); color: var(--primary-color); }
-  .copy { display: flex; flex-direction: column; gap: 10px; padding: 12px; border-radius: var(--shp-radius); border: 1px solid var(--primary-color); }
-  .copy-presets { display: flex; gap: 8px; flex-wrap: wrap; }
   .primary { min-height: var(--shp-touch); border-radius: var(--shp-radius); background: var(--primary-color); color: var(--text-primary-color, #fff); font-weight: 500; padding: 0 16px; flex: 2; }
   .wide { width: 100%; }
   .savebar { position: sticky; bottom: 0; display: flex; gap: 8px; padding-top: 4px; background: var(--ha-card-background, var(--card-background-color)); }
