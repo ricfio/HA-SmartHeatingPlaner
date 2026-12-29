@@ -183,7 +183,7 @@ function parseSchedule(str) {
   // Some thermostats (e.g. Bosch) allow a day without 00:00. The night then continues with
   // the last temperature, and the card shows it as a fixed 00:00 switching point.
   if (slots[0].t !== 0) slots.unshift({ t: 0, temp: slots[slots.length - 1].temp });
-  return slots.filter((slot, i) => i === 0 || slot.temp !== slots[i - 1].temp);
+  return normalizeScheduleSlots(slots);
 }
 
 /** [{t, temp}] → day string, padded to maxSlots when pad is set (as the thermostat reports it itself). */
@@ -194,7 +194,19 @@ function serializeSchedule(slots, profile) {
 }
 
 const cloneSlots = (slots) => slots.map((s) => ({ ...s }));
-const mergeAdjacentSlots = (slots) => slots.filter((slot, i) => i === 0 || slot.temp !== slots[i - 1].temp);
+function normalizeScheduleSlots(slots) {
+  const sorted = slots
+    .filter((slot) => slot && Number.isFinite(Number(slot.t)) && Number.isFinite(Number(slot.temp)))
+    .map((slot) => ({ t: Number(slot.t), temp: Number(slot.temp) }))
+    .sort((a, b) => a.t - b.t);
+  const normalized = [];
+  for (const slot of sorted) {
+    const previous = normalized[normalized.length - 1];
+    if (previous && previous.t === slot.t) previous.temp = slot.temp;
+    else if (!previous || previous.temp !== slot.temp) normalized.push(slot);
+  }
+  return normalized;
+}
 
 class SmartHeatingPlanerCard extends HTMLElement {
   constructor() {
@@ -1156,7 +1168,7 @@ class SmartHeatingPlanerCard extends HTMLElement {
     const t = start + Math.round((end - start) / 2 / 15) * 15;
     for (const day of this._editDays()) {
       this._drafts[day].slots.push({ t, temp: slots[index].temp });
-      this._drafts[day].slots.sort((a, b) => a.t - b.t);
+      this._drafts[day].slots = normalizeScheduleSlots(this._drafts[day].slots);
     }
     this._message = null;
     this._render();
@@ -1165,7 +1177,10 @@ class SmartHeatingPlanerCard extends HTMLElement {
   _removeSlot(index) {
     const slots = this._editableSlotsForSelection();
     if (!slots || index <= 0 || slots.length <= 1) return;
-    for (const day of this._editDays()) this._drafts[day].slots.splice(index, 1);
+    for (const day of this._editDays()) {
+      this._drafts[day].slots.splice(index, 1);
+      this._drafts[day].slots = normalizeScheduleSlots(this._drafts[day].slots);
+    }
     this._render();
   }
 
@@ -1175,7 +1190,7 @@ class SmartHeatingPlanerCard extends HTMLElement {
     for (const day of this._editDays()) {
       const target = this._drafts[day].slots[index];
       target.temp = clampTemp(target.temp + delta * TEMP_STEP, this._entities.profile);
-      this._drafts[day].slots = mergeAdjacentSlots(this._drafts[day].slots);
+      this._drafts[day].slots = normalizeScheduleSlots(this._drafts[day].slots);
     }
     this._render();
   }
@@ -1191,7 +1206,7 @@ class SmartHeatingPlanerCard extends HTMLElement {
     } else {
       for (const day of this._editDays()) {
         this._drafts[day].slots[index].t = t;
-        this._drafts[day].slots.sort((a, b) => a.t - b.t);
+        this._drafts[day].slots = normalizeScheduleSlots(this._drafts[day].slots);
       }
       this._message = null;
     }
