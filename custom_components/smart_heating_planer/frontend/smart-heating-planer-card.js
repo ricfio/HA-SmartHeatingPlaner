@@ -1269,7 +1269,8 @@ class SmartHeatingPlanerCard extends HTMLElement {
   // ---------- Events ----------
 
   _onClick(ev) {
-    const el = ev.target.closest?.("[data-action]") || ev.composedPath().find((node) => node instanceof HTMLElement && node.matches("[data-action]"));
+    const path = ev.composedPath?.() || [];
+    const el = ev.target?.closest?.("[data-action]") || path.find((node) => node?.dataset?.action);
     if (!el || el.disabled) return;
     const { action, value } = el.dataset;
     const index = Number(el.dataset.index);
