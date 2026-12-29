@@ -121,6 +121,8 @@
   "ui.weekly_schedule": "Weekly schedule",
   "ui.edit_schedule": "Edit schedule",
   "ui.finish_editing": "Finish editing",
+  "ui.select_timeline_hint": "Select a timeline to view and edit its schedule.",
+  "ui.resolve_changes_before_finish": "Save or discard your changes before finishing.",
   "ui.tp_wgzba": "TP-WGZBA settings",
   "ui.tp_current_values": "Readings",
   "ui.tp_selected_temperature": "Temperature used by thermostat",

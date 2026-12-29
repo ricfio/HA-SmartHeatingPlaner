@@ -27,7 +27,7 @@
  *    "entity" in this card, the card resolves the members automatically.
  */
 
-const VERSION = "1.4.4";
+const VERSION = "1.4.5";
 
 // ---------- Translations ----------
 // Texts live in translations/card/<language>.json and are loaded at runtime
@@ -183,7 +183,7 @@ function parseSchedule(str) {
   // Some thermostats (e.g. Bosch) allow a day without 00:00. The night then continues with
   // the last temperature, and the card shows it as a fixed 00:00 switching point.
   if (slots[0].t !== 0) slots.unshift({ t: 0, temp: slots[slots.length - 1].temp });
-  return slots;
+  return slots.filter((slot, i) => i === 0 || slot.temp !== slots[i - 1].temp);
 }
 
 /** [{t, temp}] → day string, padded to maxSlots when pad is set (as the thermostat reports it itself). */
@@ -194,6 +194,7 @@ function serializeSchedule(slots, profile) {
 }
 
 const cloneSlots = (slots) => slots.map((s) => ({ ...s }));
+const mergeAdjacentSlots = (slots) => slots.filter((slot, i) => i === 0 || slot.temp !== slots[i - 1].temp);
 
 class SmartHeatingPlanerCard extends HTMLElement {
   constructor() {
@@ -612,7 +613,7 @@ class SmartHeatingPlanerCard extends HTMLElement {
         if (device && serializeSchedule(device, this._entities.profile) === serializeSchedule(draft.slots, this._entities.profile)) delete this._drafts[day];
         else if (Date.now() - draft.savedAt > SAVED_TIMEOUT_MS) {
           delete this._drafts[day];
-          this._message = { text: tr("err.plan_unconfirmed"), error: true };
+          this._message = { text: tr("err.plan_unconfirmed"), warning: true };
         }
       } else if (!this._isDirty(day)) {
         delete this._drafts[day];
@@ -673,7 +674,7 @@ class SmartHeatingPlanerCard extends HTMLElement {
       const confirmed = editOnly ? edit === p.group : active === p.group && (!editGroup || edit === p.group);
       if (confirmed || Date.now() - p.at > PROGRAM_TIMEOUT_MS) {
         this._pendingProgram = null;
-        if (!confirmed) this._message = { text: tr("err.program_unconfirmed", { group: p.group }), error: true };
+        if (!confirmed) this._message = { text: tr("err.program_unconfirmed", { group: p.group }), warning: true };
         else this._message = null;
       } else {
         return { group: p.group, pending: true };
@@ -725,7 +726,7 @@ class SmartHeatingPlanerCard extends HTMLElement {
     if (p) {
       if (real === p.group || Date.now() - p.at > PROGRAM_TIMEOUT_MS) {
         this._pendingActiveProgram = null;
-        if (real !== p.group) this._message = { text: tr("err.program_unconfirmed", { group: p.group }), error: true };
+        if (real !== p.group) this._message = { text: tr("err.program_unconfirmed", { group: p.group }), warning: true };
       } else return { group: p.group, pending: true };
     }
     return { group: real, pending: false };
@@ -778,7 +779,7 @@ class SmartHeatingPlanerCard extends HTMLElement {
       const confirmed = real === p.value;
       if (confirmed || Date.now() - p.at > BOOST_TIMEOUT_MS) {
         this._pendingBoost = null;
-        if (!confirmed) this._message = { text: tr("err.boost_unconfirmed"), error: true };
+        if (!confirmed) this._message = { text: tr("err.boost_unconfirmed"), warning: true };
       } else {
         return { on: p.value, pending: true };
       }
@@ -1168,6 +1169,24 @@ class SmartHeatingPlanerCard extends HTMLElement {
     this._render();
   }
 
+  _addSlotAfter(index) {
+    const slots = this._editableSlotsForSelection();
+    if (!slots || slots.length >= this._entities.profile.maxSlots || !slots[index]) return;
+    const start = slots[index].t;
+    const end = index + 1 < slots.length ? slots[index + 1].t : 1440;
+    if (end - start < 30) {
+      this._message = { text: tr("err.no_room"), error: true };
+      return this._render();
+    }
+    const t = start + Math.round((end - start) / 2 / 15) * 15;
+    for (const day of this._editDays()) {
+      this._drafts[day].slots.push({ t, temp: slots[index].temp });
+      this._drafts[day].slots.sort((a, b) => a.t - b.t);
+    }
+    this._message = null;
+    this._render();
+  }
+
   _removeSlot(index) {
     const slots = this._editableSlotsForSelection();
     if (!slots || index <= 0 || slots.length <= 1) return;
@@ -1181,6 +1200,7 @@ class SmartHeatingPlanerCard extends HTMLElement {
     for (const day of this._editDays()) {
       const target = this._drafts[day].slots[index];
       target.temp = clampTemp(target.temp + delta * TEMP_STEP, this._entities.profile);
+      this._drafts[day].slots = mergeAdjacentSlots(this._drafts[day].slots);
     }
     this._render();
   }
@@ -1201,6 +1221,21 @@ class SmartHeatingPlanerCard extends HTMLElement {
       this._message = null;
     }
     this._render();
+  }
+
+  _shiftSlotTime(index, delta) {
+    const slots = this._editableSlotsForSelection();
+    if (!slots || !slots[index]) return;
+    this._changeSlotTime(index, toHHMM(slots[index].t + delta * 15));
+  }
+
+  _changeSlotTimePart(index, part, value) {
+    const slots = this._editableSlotsForSelection();
+    if (!slots || !slots[index]) return;
+    const current = slots[index].t;
+    const hour = part === "hour" ? Number(value) : Math.floor(current / 60);
+    const minute = part === "minute" ? Number(value) : current % 60;
+    this._changeSlotTime(index, toHHMM(hour * 60 + minute));
   }
 
   _applyCopy() {
@@ -1356,6 +1391,9 @@ class SmartHeatingPlanerCard extends HTMLElement {
       case "temp-up": return this._changeSlotTemp(index, 1);
       case "remove": return this._removeSlot(index);
       case "add": return this._addSlot();
+      case "add-after": return this._addSlotAfter(index);
+      case "time-down": return this._shiftSlotTime(index, -1);
+      case "time-up": return this._shiftSlotTime(index, 1);
       case "copy-toggle":
         this._copyOpen = !this._copyOpen;
         this._copyTargets = new Set();
@@ -1380,8 +1418,13 @@ class SmartHeatingPlanerCard extends HTMLElement {
           this._day ??= JS_DAY[new Date().getDay()];
           this._editingDays = new Set(this._matchingScheduleDays(this._day));
         } else {
+          if (this._dirtyDays().length) {
+            this._message = { text: tr("ui.resolve_changes_before_finish"), warning: true };
+            return this._render();
+          }
           this._editingDays = null;
         }
+        this._message = null;
         this._plannerEditing = !this._plannerEditing;
         this._preparedEditSelection = null;
         return this._render();
@@ -1404,6 +1447,7 @@ class SmartHeatingPlanerCard extends HTMLElement {
       return this._setDeviceControl(el.dataset.entity, el.value);
     }
     if (el.dataset.action === "time") this._changeSlotTime(Number(el.dataset.index), el.value);
+    else if (el.dataset.action === "time-part") this._changeSlotTimePart(Number(el.dataset.index), el.dataset.part, el.value);
     else if (el.dataset.action === "c-entity" && this._ruleDraft) {
       this._setDraftEntity(el.value);
       this._render();
@@ -1527,7 +1571,7 @@ class SmartHeatingPlanerCard extends HTMLElement {
 
   _renderMessage() {
     return this._message
-      ? `<div class="msg ${this._message.error ? "error" : ""}" data-action="dismiss">${esc(this._message.text)}</div>`
+      ? `<div class="msg ${this._message.error ? "error" : this._message.warning ? "warning" : ""}" data-action="dismiss" role="status">${esc(this._message.text)}</div>`
       : "";
   }
 
@@ -1562,31 +1606,35 @@ class SmartHeatingPlanerCard extends HTMLElement {
 
   _renderTimelineActions(hasSlots) {
     if (this._plannerEditing) {
-      const selectedDays = this._editingDays || new Set([this._day]);
-      const grouping = Object.entries(EDIT_DAY_PRESETS).map(([value, preset]) => {
-        const selected = preset.days.every((day) => selectedDays.has(day));
-        return `<button class="chip ${selected ? "on" : ""}" data-action="schedule-grouping" data-value="${value}" aria-pressed="${selected}">${esc(tr(preset.label))}</button>`;
-      }).join("");
       return `<div class="planner-actions timeline-actions-row timeline-edit-actions-row">
-        <div class="timeline-edit-settings">
-          <div class="schedule-grouping">${grouping}</div>
-        </div>
-        <div class="timeline-edit-controls">
-          <button class="planner-edit planner-cancel" data-action="discard" title="${esc(tr("ui.discard"))}" aria-label="${esc(tr("ui.discard"))}"><ha-icon icon="mdi:close"></ha-icon></button>
-          <button class="planner-edit" data-action="edit-schedule" title="${esc(tr("ui.finish_editing"))}" aria-label="${esc(tr("ui.finish_editing"))}"><ha-icon icon="mdi:check"></ha-icon></button>
-        </div>
+        ${this._renderScheduleGrouping()}
+        <button class="planner-action-button" data-action="edit-schedule" ${this._saving ? "disabled" : ""}><ha-icon icon="mdi:close"></ha-icon>${esc(tr("ui.close"))}</button>
       </div>`;
     }
-    if (this._day === null || !hasSlots) return "";
-    return `<div class="planner-actions timeline-actions-row"><button class="planner-edit" data-action="edit-schedule" title="${esc(tr("ui.edit_schedule"))}" aria-label="${esc(tr("ui.edit_schedule"))}"><ha-icon icon="mdi:pencil"></ha-icon></button></div>`;
+    if (!hasSlots) return "";
+    return `<div class="planner-actions timeline-actions-row">
+      <button class="planner-action-button" data-action="edit-schedule"><ha-icon icon="mdi:pencil"></ha-icon>${esc(tr("ui.edit"))}</button>
+    </div>`;
   }
 
-  _renderEditingDays() {
+  _renderScheduleGrouping() {
     if (!this._plannerEditing) return "";
     const selectedDays = this._editingDays || new Set([this._day]);
+    const grouping = Object.entries(EDIT_DAY_PRESETS).map(([value, preset]) => {
+      const selected = preset.days.every((day) => selectedDays.has(day));
+      return `<button class="chip ${selected ? "on" : ""}" data-action="schedule-grouping" data-value="${value}" aria-pressed="${selected}">${esc(tr(preset.label))}</button>`;
+    }).join("");
+    return `<div class="schedule-grouping timeline-edit-presets">${grouping}</div>`;
+  }
+
+  _renderScheduleDays(selectedDays) {
+    if (!this._plannerEditing && this._day === null) return "";
+    const disabled = !this._plannerEditing;
     const today = JS_DAY[new Date().getDay()];
-    return `<div class="timeline-edit-days">${DAYS.map(({ key, short }) =>
-      `<button class="day ${selectedDays.has(key) ? "on" : ""} ${key === today ? "today" : ""}" data-action="toggle-edit-day" data-value="${key}" aria-pressed="${selectedDays.has(key)}">${esc(short)}</button>`,
+    return `<div class="timeline-edit-days ${disabled ? "readonly" : ""}">${DAYS.map(({ key, short }) => {
+      const selected = selectedDays.includes(key);
+      return `<button class="day ${selected ? "on" : ""} ${key === today ? "today" : ""}" data-action="toggle-edit-day" data-value="${key}" aria-pressed="${selected}" ${disabled ? "disabled" : ""}>${esc(short)}</button>`;
+    }
     ).join("")}</div>`;
   }
 
@@ -1598,15 +1646,7 @@ class SmartHeatingPlanerCard extends HTMLElement {
     if (!slots) return `<div class="warn">${esc(tr("ui.day_unknown", { day: selectedLabel }))}</div>`;
     if (this._day === null) return "";
     const hasSelectedDays = selectedDays.length > 0;
-    return `<div class="slots">${slots.map((s, i) => this._renderSlot(s, i, slots, !hasSelectedDays)).join("")}</div>
-      <div class="row-actions">
-        <button class="ghost" data-action="add" ${!hasSelectedDays || slots.length >= this._entities.profile.maxSlots ? "disabled" : ""}>
-          <ha-icon icon="mdi:plus-circle-outline"></ha-icon>${tr("ui.add_slot")}</button>
-        ${selectedDays.length === 1 ? `<button class="ghost ${this._copyOpen ? "on" : ""}" data-action="copy-toggle">
-          <ha-icon icon="mdi:content-copy"></ha-icon>${esc(tr("ui.copy_day", { day: dayLong }))}</button>
-        ` : ""}
-      </div>
-      ${this._copyOpen && selectedDays.length === 1 ? this._renderCopy() : ""}`;
+    return `<div class="slots">${slots.map((s, i) => this._renderSlot(s, i, slots, !hasSelectedDays)).join("")}</div>`;
   }
 
   _renderPlanner() {
@@ -1614,7 +1654,11 @@ class SmartHeatingPlanerCard extends HTMLElement {
     if (!Object.keys(e.days).length) {
       return `<div class="warn">${esc(tr("ui.no_schedule_entities"))}</div>${this._renderMessage()}`;
     }
-    const plannerHeader = `<div class="collapsible-header ${this._plannerOpen ? "open" : ""}"><span data-action="toggle-schedule">${esc(tr("ui.weekly_schedule"))}</span></div>`;
+    const plannerHeader = `<div class="collapsible-header ${this._plannerOpen ? "open" : ""}">
+      <button class="collapsible-trigger" data-action="toggle-schedule" aria-expanded="${this._plannerOpen}">
+        <span>${esc(tr("ui.weekly_schedule"))}</span><ha-icon icon="mdi:chevron-down"></ha-icon>
+      </button>
+    </div>`;
     if (!this._plannerOpen) return "";
     const dirty = this._dirtyDays();
     const scheduleGroups = this._scheduleGroups();
@@ -1629,16 +1673,16 @@ class SmartHeatingPlanerCard extends HTMLElement {
     const timelineSelectionActive = this._day !== null;
     const timelineOverview = this._renderTimelineOverview(scheduleGroups, timelineSelectionActive);
     const timelineActions = this._renderTimelineActions(Boolean(slots));
-    const editingDays = this._renderEditingDays();
+    const editingDays = this._renderScheduleDays(selectedDays);
     const selectedSchedule = this._renderSelectedSchedule(slots, selectedDays, dayLong, selectedLabel);
 
     return `
       ${plannerHeader}
       ${this._renderPrograms()}
       ${timelineOverview}
-      ${selectedSchedule}
-      ${this._plannerEditing ? editingDays : ""}
       ${timelineActions}
+      ${editingDays}
+      ${selectedSchedule}
       ${this._renderMessage()}
       ${
         this._plannerEditing || dirty.length || this._saving
@@ -1648,9 +1692,9 @@ class SmartHeatingPlanerCard extends HTMLElement {
                  ${this._saving ? tr("ui.saving") : dirty.length ? tr("ui.save_days", { days: dirty.map((k) => DAYS.find((d) => d.key === k).short).join(", ") }) : tr("ui.save")}
                </button>
              </div>`
-          : ""
+          : `<div class="savebar schedule-savebar schedule-savebar-placeholder" aria-hidden="true"></div>`
       }
-      <div class="planner-features"><button class="planner-feature ${this._conditionsOpen ? "on" : ""}" data-action="toggle-conditions"><ha-icon icon="mdi:playlist-check"></ha-icon>${esc(tr("ui.conditions"))}</button><button class="planner-feature ${this._couplingsOpen ? "on" : ""}" data-action="toggle-groups"><ha-icon icon="mdi:link-variant"></ha-icon>${esc(tr("ui.groups"))}</button></div>
+      <div class="planner-features"><button class="planner-feature ${this._conditionsOpen ? "on" : ""}" data-action="toggle-conditions" aria-expanded="${this._conditionsOpen}"><ha-icon icon="mdi:playlist-check"></ha-icon>${esc(tr("ui.conditions"))}</button><button class="planner-feature ${this._couplingsOpen ? "on" : ""}" data-action="toggle-groups" aria-expanded="${this._couplingsOpen}"><ha-icon icon="mdi:link-variant"></ha-icon>${esc(tr("ui.groups"))}</button></div>
     `;
   }
 
@@ -1907,25 +1951,25 @@ class SmartHeatingPlanerCard extends HTMLElement {
   _renderSlot(s, i, slots, readOnly = false) {
     if (readOnly || !this._plannerEditing) {
       const end = i + 1 < slots.length ? toHHMM(slots[i + 1].t) : "24:00";
-      return `<div class="slot readonly"><span class="swatch" style="background:${tempColor(s.temp)}"></span><div class="time"><span class="fixed">${toHHMM(s.t)}</span><span class="until">${esc(tr("ui.until", { time: end }))}</span></div><span class="temp">${fmtTemp(s.temp)}°</span></div>`;
+      return `<div class="slot readonly" style="--slot-temp:${tempColor(s.temp)}"><div class="slot-marker"></div><div class="time"><span class="fixed">${toHHMM(s.t)}</span><span class="until">${esc(tr("ui.until", { time: end }))}</span></div><span class="temp">${fmtTemp(s.temp)}°</span></div>`;
     }
     const end = i + 1 < slots.length ? toHHMM(slots[i + 1].t) : "24:00";
     return `
-      <div class="slot">
-        <span class="swatch" style="background:${tempColor(s.temp)}"></span>
+      <div class="slot" style="--slot-temp:${tempColor(s.temp)}">
+        <span class="slot-marker">${slots.length < this._entities.profile.maxSlots ? `<button class="insert-inline" data-action="add-after" data-index="${i}" aria-label="${tr("ui.add_slot")}"><ha-icon icon="mdi:clock-plus-outline"></ha-icon></button>` : ""}</span>
         <div class="time">
           ${
             i === 0
               ? `<span class="fixed">00:00</span>`
-              : `<input type="time" step="900" value="${toHHMM(s.t)}" data-action="time" data-index="${i}" aria-label="${tr("ui.time")}">`
+              : `<input class="time-input" type="time" step="900" value="${toHHMM(s.t)}" data-action="time" data-index="${i}" aria-label="${tr("ui.time")}">`
           }
           <span class="until">${esc(tr("ui.until", { time: end }))}</span>
         </div>
-        <button class="small" data-action="temp-down" data-index="${i}" ${s.temp <= this._entities.profile.min ? "disabled" : ""} aria-label="${tr("ui.colder")}">
+        <div class="temp-control"><button class="small temp-step" data-action="temp-down" data-index="${i}" ${s.temp <= this._entities.profile.min ? "disabled" : ""} aria-label="${tr("ui.colder")}">
           <ha-icon icon="mdi:minus"></ha-icon></button>
         <span class="temp">${fmtTemp(s.temp)}°</span>
-        <button class="small" data-action="temp-up" data-index="${i}" ${s.temp >= this._entities.profile.max ? "disabled" : ""} aria-label="${tr("ui.warmer")}">
-          <ha-icon icon="mdi:plus"></ha-icon></button>
+        <button class="small temp-step" data-action="temp-up" data-index="${i}" ${s.temp >= this._entities.profile.max ? "disabled" : ""} aria-label="${tr("ui.warmer")}">
+          <ha-icon icon="mdi:plus"></ha-icon></button></div>
         <button class="small del" data-action="remove" data-index="${i}" ${i === 0 ? "disabled" : ""} aria-label="${tr("ui.delete")}">
           <ha-icon icon="mdi:delete-outline"></ha-icon></button>
       </div>
@@ -1958,6 +2002,7 @@ const STYLE = `<style>
   ha-card { padding: 16px; display: flex; flex-direction: column; gap: 12px; container-name: shp-card; container-type: inline-size; }
   button { font: inherit; color: inherit; cursor: pointer; border: none; background: none; -webkit-tap-highlight-color: transparent; }
   button:disabled { opacity: .35; cursor: default; }
+  button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; }
   ha-icon { --mdc-icon-size: 22px; }
   .head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   .title { display: flex; align-items: center; gap: 10px; font-size: 1.2rem; font-weight: 500; padding: 4px 0; text-align: left; }
@@ -2030,23 +2075,26 @@ const STYLE = `<style>
   .target.tap:active { background: var(--secondary-background-color); }
   .hint-icon { --mdc-icon-size: 16px; vertical-align: -2px; margin-left: 4px; opacity: .8; }
   .section-title { margin-top: 8px; padding-top: 12px; border-top: 1px solid var(--divider-color); font-weight: 500; font-size: 1.05rem; }
-  .collapsible-header { margin-top: 8px; padding: 12px 4px; border-top: 1px solid var(--divider-color); display: flex; align-items: center; justify-content: space-between; font-weight: 500; font-size: 1.05rem; cursor: pointer; }
-  .collapsible-header ha-icon { color: var(--secondary-text-color); --mdc-icon-size: 22px; }
+  .collapsible-header { margin-top: 8px; border-top: 1px solid var(--divider-color); }
+  .collapsible-trigger { width: 100%; min-height: 48px; padding: 8px 4px; display: flex; align-items: center; justify-content: space-between; font-weight: 500; font-size: 1.05rem; text-align: left; }
+  .collapsible-trigger ha-icon { color: var(--secondary-text-color); --mdc-icon-size: 22px; transition: transform .18s ease; }
+  .collapsible-header.open .collapsible-trigger ha-icon { transform: rotate(180deg); }
   .planner-actions { display: flex; align-items: center; gap: 4px; }
   .timeline-actions-row { justify-content: flex-end; padding: 4px 0; }
-  .timeline-edit-actions-row { justify-content: space-between; flex-wrap: wrap; }
-  .timeline-edit-settings { flex: 1 1 240px; min-width: 0; }
-  .timeline-edit-settings .schedule-grouping { width: 100%; gap: 4px; }
-  .timeline-edit-controls { display: flex; align-items: center; gap: 4px; margin-left: auto; flex: none; }
+  .timeline-edit-actions-row { justify-content: flex-end; flex-wrap: wrap; }
+  .timeline-selection-hint { margin: 8px 0; color: var(--secondary-text-color); font-size: .9rem; }
+  .planner-action-button { min-height: 40px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 12px; border: 1px solid var(--divider-color); border-radius: 999px; color: var(--secondary-text-color); background: var(--secondary-background-color); font: inherit; white-space: nowrap; }
+  .planner-action-button ha-icon { --mdc-icon-size: 19px; }
+  .timeline-edit-presets { flex: 1 1 auto; min-width: 0; gap: 4px; }
   .timeline-edit-days { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px 0; }
   .timeline-edit-days .day { flex: 1 1 32px; min-width: 32px; padding: 0 4px; }
-  .timeline-edit-days .day:disabled { cursor: default; }
+  .timeline-edit-days .day:disabled { cursor: default; opacity: .7; }
   .planner-features { display: flex; gap: 8px; margin: 8px 0; }
   .planner-feature { min-height: 38px; padding: 0 12px; border-radius: 999px; display: inline-flex; align-items: center; gap: 6px; background: var(--secondary-background-color); color: var(--secondary-text-color); font: inherit; }
   .planner-feature.on { background: color-mix(in srgb, var(--primary-color) 14%, var(--secondary-background-color)); color: var(--primary-color); }
+  .planner-feature:not(.on):hover, .planner-action-button:hover, .ghost:hover { background: color-mix(in srgb, var(--primary-color) 8%, var(--secondary-background-color)); }
   .planner-feature ha-icon { --mdc-icon-size: 19px; }
   .planner-edit { width: 40px; height: 40px; border-radius: 50%; color: var(--secondary-text-color); }
-  .planner-cancel { color: var(--error-color, var(--secondary-text-color)); }
   .programs { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .programs .label { color: var(--secondary-text-color); margin-right: 4px; }
   .program-select { min-height: 40px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--divider-color); background: var(--secondary-background-color); color: inherit; font: inherit; color-scheme: light dark; }
@@ -2074,12 +2122,14 @@ const STYLE = `<style>
   .timeline-group-toggle { position: relative; display: flex; align-items: center; justify-content: center; min-width: 0; min-height: 40px; padding: 4px 8px; border-radius: 10px; background: var(--secondary-background-color); color: inherit; font: inherit; font-weight: 500; text-align: center; overflow-wrap: anywhere; }
   .timeline-group-toggle.selected { background: var(--primary-color); color: var(--text-primary-color, #fff); }
   .timeline-group-toggle .dot { position: absolute; top: 4px; right: 4px; width: 7px; height: 7px; border-radius: 50%; background: var(--warning-color, #ffa600); }
-  .timeline-selection-details { min-width: 0; padding-top: 4px; }
+  .timeline-selection-details { min-width: 0; padding-top: 0; }
   .timeline { position: relative; display: flex; height: 34px; border-radius: 10px; overflow: hidden; }
   .timeline-group .timeline { height: 30px; }
   .timeline-group .ticks { grid-column: 2; margin-top: -4px; }
   .timeline-unavailable { grid-column: 2; color: var(--secondary-text-color); font-size: .85rem; }
   @container shp-card (max-width: 360px) {
+    .slot { grid-template-columns: 40px minmax(90px, 1fr) 120px 40px; column-gap: 6px; padding: 6px 6px 6px 2px; }
+    .slot.readonly { grid-template-columns: 40px minmax(90px, 1fr) 120px 40px; }
     .timeline-group { grid-template-columns: minmax(0, 1fr); gap: 4px 0; }
     .timeline-group-toggle { justify-self: start; width: fit-content; max-width: 100%; }
     .timeline-group .ticks, .timeline-unavailable { grid-column: 1; }
@@ -2089,17 +2139,31 @@ const STYLE = `<style>
   .now { position: absolute; top: 0; bottom: 0; width: 3px; margin-left: -1px; background: var(--primary-text-color); box-shadow: 0 0 0 1px var(--card-background-color, #000); }
   .ticks { display: flex; justify-content: space-between; font-size: .75rem; color: var(--secondary-text-color); margin-top: -6px; }
   .slots { display: flex; flex-direction: column; gap: 8px; }
-  .slot { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: var(--shp-radius); background: var(--secondary-background-color); }
-  .swatch { width: 6px; align-self: stretch; border-radius: 3px; flex: none; }
-  .time { flex: 1; display: flex; flex-direction: column; min-width: 0; }
-  .time input, .time .fixed { font: inherit; font-size: 1.15rem; font-weight: 500; color: var(--primary-text-color); background: transparent; border: none; padding: 4px 0; min-height: 32px; width: 100%; max-width: 120px; }
+  .slot { display: grid; grid-template-columns: 44px minmax(120px, 1fr) 132px 44px; align-items: center; column-gap: 12px; height: 64px; box-sizing: border-box; padding: 7px 12px 7px 4px; border-left: 6px solid var(--slot-temp); border-radius: var(--shp-radius); background: var(--secondary-background-color); }
+  .slot.readonly { grid-template-columns: 44px minmax(120px, 1fr) 132px 44px; }
+  .slot-marker { height: 100%; display: flex; align-items: center; justify-content: flex-start; gap: 5px; }
+  .time { min-width: 0; height: 50px; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 3px; }
+  .time input, .time .fixed { font: inherit; font-size: 1.15rem; font-weight: 500; color: var(--primary-text-color); background: transparent; border: none; padding: 4px 0; height: 36px; min-height: 36px; box-sizing: border-box; width: 100%; max-width: 120px; line-height: 28px; }
+  .time-line { display: flex; align-items: center; gap: 8px; }
+  .time-field { display: flex; align-items: center; gap: 5px; width: 142px; min-height: 36px; padding: 0 7px; box-sizing: border-box; border: 1px solid var(--divider-color); border-radius: 9px; background: var(--card-background-color, var(--ha-card-background)); }
+  .time-field > ha-icon { flex: none; width: 28px; height: 28px; display: grid; place-items: center; border-radius: 50%; background: #fff; color: var(--secondary-text-color); --mdc-icon-size: 17px; }
+  .time-input { width: 120px; max-width: 100%; min-height: 36px; box-sizing: border-box; padding: 4px 0; border: 0; border-radius: 0; background: #fff !important; font: inherit; font-size: 1.15rem; font-weight: 500; font-variant-numeric: tabular-nums; letter-spacing: normal; text-align: left; color: #202124; color-scheme: light; }
+  .time-step:hover { background: color-mix(in srgb, var(--primary-color) 24%, transparent); }
   .time input { border-bottom: 1px dashed var(--secondary-text-color); color-scheme: light dark; }
-  .until { font-size: .78rem; color: var(--secondary-text-color); }
+  .until { display: block; padding-bottom: 2px; font-size: .78rem; line-height: 1.2; color: var(--secondary-text-color); }
   .small { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; background: var(--card-background-color, var(--ha-card-background)); flex: none; }
   .small:active:not(:disabled) { transform: scale(.92); }
   .small.del { background: none; color: var(--secondary-text-color); }
-  .temp { min-width: 52px; text-align: center; font-size: 1.2rem; font-weight: 500; }
-  .row-actions { display: flex; gap: 8px; }
+  .temp { width: 44px; min-width: 44px; box-sizing: border-box; text-align: center; font-size: 1.15rem; font-weight: 500; font-variant-numeric: tabular-nums; }
+  .insert-slot { height: 20px; margin: -4px 0; display: flex; align-items: center; gap: 6px; color: var(--primary-color); }
+  .insert-slot span { display: block; height: 1px; flex: 1; background: color-mix(in srgb, var(--primary-color) 35%, var(--divider-color)); }
+  .insert-inline { width: 36px; height: 36px; margin-left: 4px; border-radius: 50%; color: var(--primary-color); background: color-mix(in srgb, var(--primary-color) 12%, transparent); display: grid; place-items: center; }
+  .insert-inline ha-icon { --mdc-icon-size: 20px; }
+  .temp-control { width: 132px; display: grid; grid-template-columns: 44px 44px 44px; align-items: center; justify-self: center; gap: 0; }
+  .slot > .temp { justify-self: center; }
+  .slot .del { margin-left: 4px; }
+  .temp-step { color: var(--secondary-text-color); background: var(--card-background-color, var(--ha-card-background)); }
+  .temp-step:hover { color: var(--primary-color); }
   .ghost { flex: 1; min-height: var(--shp-touch); border-radius: var(--shp-radius); border: 1px solid var(--divider-color); display: flex; align-items: center; justify-content: center; gap: 6px; padding: 0 10px; }
   .ghost.on { border-color: var(--primary-color); color: var(--primary-color); }
   .copy { display: flex; flex-direction: column; gap: 10px; padding: 12px; border-radius: var(--shp-radius); border: 1px solid var(--primary-color); }
@@ -2109,8 +2173,10 @@ const STYLE = `<style>
   .savebar { position: sticky; bottom: 0; display: flex; gap: 8px; padding-top: 4px; background: var(--ha-card-background, var(--card-background-color)); }
   .schedule-savebar > button { flex: 1; min-width: 0; padding: 0 10px; }
   .schedule-savebar > .primary { border: 1px solid transparent; }
-  .msg { padding: 10px 12px; border-radius: 10px; background: var(--secondary-background-color); font-size: .9rem; cursor: pointer; }
-  .msg.error { background: rgba(219,68,55,.15); color: var(--error-color, #db4437); }
+  .schedule-savebar-placeholder { min-height: var(--shp-touch); visibility: hidden; }
+  .msg { padding: 12px 14px; border: 1px solid color-mix(in srgb, var(--primary-color) 32%, var(--divider-color)); border-radius: 10px; background: color-mix(in srgb, var(--primary-color) 8%, var(--secondary-background-color)); color: var(--primary-text-color); font-size: .92rem; font-weight: 500; line-height: 1.35; cursor: pointer; }
+  .msg.warning { border-color: color-mix(in srgb, var(--warning-color, #ffa600) 55%, var(--divider-color)); background: rgba(255,166,0,.14); color: var(--warning-color, #b87500); }
+  .msg.error { border-color: color-mix(in srgb, var(--error-color, #db4437) 55%, var(--divider-color)); background: rgba(219,68,55,.15); color: var(--error-color, #db4437); }
   .link { text-decoration: underline; color: inherit; padding: 0 0 0 4px; }
   .warn { color: var(--secondary-text-color); font-size: .9rem; }
   .override { width: 100%; min-height: var(--shp-touch); border-radius: var(--shp-radius); border: 1px solid var(--divider-color); display: flex; align-items: center; justify-content: flex-start; gap: 8px; padding: 0 12px; text-align: left; font-size: .88rem; color: var(--secondary-text-color); }
