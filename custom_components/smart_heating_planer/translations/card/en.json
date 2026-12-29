@@ -143,7 +143,7 @@
   "ui.discard": "Discard",
   "ui.saving": "Saving …",
   "ui.save_days": "Save ({days})",
-  "ui.save": "Save",
+"ui.save": "Save", "ui.save_changes": "Save changes",
   "ui.conditions": "Conditions",
   "ui.conditions_hint": "For example: when presence is detected, set Manual 22 °C with boost – and return to the schedule as soon as nobody is there.",
   "ui.add_condition": "Condition",

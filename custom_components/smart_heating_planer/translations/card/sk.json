@@ -127,7 +127,7 @@
   "ui.discard": "Zahodiť",
   "ui.saving": "Ukladá sa …",
   "ui.save_days": "Uložiť ({days})",
-  "ui.save": "Uložiť",
+"ui.save": "Uložiť", "ui.save_changes": "Uložiť zmeny",
   "ui.finish_editing": "Ukončiť úpravy",
   "ui.edit_schedule": "Upraviť plán",
   "ui.select_timeline_hint": "Vyberte časovú os, aby ste zobrazili a upravili jej plán.",

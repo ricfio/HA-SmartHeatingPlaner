@@ -125,7 +125,7 @@
   "ui.discard": "Verwerfen",
   "ui.saving": "Speichert …",
   "ui.save_days": "Speichern ({days})",
-  "ui.save": "Speichern",
+"ui.save": "Speichern", "ui.save_changes": "Änderungen speichern",
   "ui.finish_editing": "Bearbeitung beenden",
   "ui.edit_schedule": "Zeitplan bearbeiten",
   "ui.select_timeline_hint": "Wähle einen Zeitplan aus, um ihn anzuzeigen und zu bearbeiten.",

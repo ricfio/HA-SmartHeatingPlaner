@@ -1615,7 +1615,7 @@ class SmartHeatingPlanerCard extends HTMLElement {
           ? `<div class="savebar schedule-savebar">
                <button class="ghost" data-action="discard" ${this._saving || !dirty.length ? "disabled" : ""}>${tr("ui.discard")}</button>
                <button class="primary" data-action="save" ${this._saving || !dirty.length ? "disabled" : ""}>
-                 ${this._saving ? tr("ui.saving") : dirty.length ? tr("ui.save_days", { days: dirty.map((k) => DAYS.find((d) => d.key === k).short).join(", ") }) : tr("ui.save")}
+                 ${this._saving ? tr("ui.saving") : LANG === "it" ? "Salva modifiche" : tr("ui.save_changes")}
                </button>
              </div>`
           : `<div class="savebar schedule-savebar schedule-savebar-placeholder" aria-hidden="true"></div>`
@@ -1877,7 +1877,7 @@ class SmartHeatingPlanerCard extends HTMLElement {
   _renderSlot(s, i, slots, readOnly = false) {
     if (readOnly || !this._plannerEditing) {
       const end = i + 1 < slots.length ? toHHMM(slots[i + 1].t) : "24:00";
-      return `<div class="slot readonly" style="--slot-temp:${tempColor(s.temp)}"><div class="slot-marker"></div><div class="time"><span class="fixed">${toHHMM(s.t)}</span><span class="until">${esc(tr("ui.until", { time: end }))}</span></div><span class="temp">${fmtTemp(s.temp)}°</span></div>`;
+      return `<div class="slot readonly" style="--slot-temp:${tempColor(s.temp)}"><div class="slot-marker"></div><div class="time"><span class="fixed">${toHHMM(s.t)}</span><span class="until">${esc(tr("ui.until", { time: end }))}</span></div><span class="temp"><span class="temp-value">${fmtTemp(s.temp)}</span><small class="temp-unit">°</small></span></div>`;
     }
     const end = i + 1 < slots.length ? toHHMM(slots[i + 1].t) : "24:00";
     return `
@@ -1893,7 +1893,7 @@ class SmartHeatingPlanerCard extends HTMLElement {
         </div>
         <div class="temp-control"><button class="small temp-step" data-action="temp-down" data-index="${i}" ${s.temp <= this._entities.profile.min ? "disabled" : ""} aria-label="${tr("ui.colder")}">
           <ha-icon icon="mdi:minus"></ha-icon></button>
-        <span class="temp">${fmtTemp(s.temp)}°</span>
+        <span class="temp"><span class="temp-value">${fmtTemp(s.temp)}</span><small class="temp-unit">°</small></span>
         <button class="small temp-step" data-action="temp-up" data-index="${i}" ${s.temp >= this._entities.profile.max ? "disabled" : ""} aria-label="${tr("ui.warmer")}">
           <ha-icon icon="mdi:plus"></ha-icon></button></div>
         <button class="small del" data-action="remove" data-index="${i}" ${i === 0 ? "disabled" : ""} aria-label="${tr("ui.delete")}">
@@ -2035,8 +2035,10 @@ const STYLE = `<style>
   .timeline-group .ticks { grid-column: 2; margin-top: -4px; }
   .timeline-unavailable { grid-column: 2; color: var(--secondary-text-color); font-size: .85rem; }
   @container shp-card (max-width: 360px) {
-    .slot { grid-template-columns: 40px minmax(90px, 1fr) 120px 40px; column-gap: 6px; padding: 6px 6px 6px 2px; }
-    .slot.readonly { grid-template-columns: 40px minmax(90px, 1fr) 120px 40px; }
+    .slot { grid-template-columns: 40px minmax(90px, 1fr) 132px 40px; column-gap: 6px; padding: 6px 6px 6px 2px; }
+    .slot.readonly { grid-template-columns: 40px minmax(90px, 1fr) 132px 40px; }
+    .temp-control { width: 132px; grid-template-columns: 36px 48px 36px; gap: 6px; }
+    .temp-control .temp { width: 48px; min-width: 48px; }
     .timeline-group { grid-template-columns: minmax(0, 1fr); gap: 4px 0; }
     .timeline-group-toggle { justify-self: start; width: fit-content; max-width: 100%; }
     .timeline-group .ticks, .timeline-unavailable { grid-column: 1; }
@@ -2046,8 +2048,8 @@ const STYLE = `<style>
   .now { position: absolute; top: 0; bottom: 0; width: 3px; margin-left: -1px; background: var(--primary-text-color); box-shadow: 0 0 0 1px var(--card-background-color, #000); }
   .ticks { display: flex; justify-content: space-between; font-size: .75rem; color: var(--secondary-text-color); margin-top: -6px; }
   .slots { display: flex; flex-direction: column; gap: 8px; }
-  .slot { display: grid; grid-template-columns: 44px minmax(120px, 1fr) 132px 44px; align-items: center; column-gap: 12px; height: 64px; box-sizing: border-box; padding: 7px 12px 7px 4px; border-left: 6px solid var(--slot-temp); border-radius: var(--shp-radius); background: var(--secondary-background-color); }
-  .slot.readonly { grid-template-columns: 44px minmax(120px, 1fr) 132px 44px; }
+  .slot { display: grid; grid-template-columns: 44px minmax(120px, 1fr) 160px 44px; align-items: center; column-gap: 12px; height: 64px; box-sizing: border-box; padding: 7px 12px 7px 4px; border-left: 6px solid var(--slot-temp); border-radius: var(--shp-radius); background: var(--secondary-background-color); }
+  .slot.readonly { grid-template-columns: 44px minmax(120px, 1fr) 160px 44px; }
   .slot-marker { height: 100%; display: flex; align-items: center; justify-content: flex-start; gap: 5px; }
   .time { min-width: 0; height: 50px; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 3px; }
   .time input, .time .fixed { font: inherit; font-size: 1.15rem; font-weight: 500; color: var(--primary-text-color); background: transparent; border: none; padding: 4px 0; height: 36px; min-height: 36px; box-sizing: border-box; width: 100%; max-width: 120px; line-height: 28px; }
@@ -2061,12 +2063,15 @@ const STYLE = `<style>
   .small { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; background: var(--card-background-color, var(--ha-card-background)); flex: none; }
   .small:active:not(:disabled) { transform: scale(.92); }
   .small.del { background: none; color: var(--secondary-text-color); }
-  .temp { width: 44px; min-width: 44px; box-sizing: border-box; text-align: center; font-size: 1.15rem; font-weight: 500; font-variant-numeric: tabular-nums; }
+  .temp { position: relative; width: 52px; min-width: 52px; box-sizing: border-box; text-align: center; font-size: 1.15rem; font-weight: 500; font-variant-numeric: tabular-nums; }
+  .temp-value { display: inline-block; }
+  .temp-unit { position: absolute; margin-left: 3px; font-size: .75rem; font-weight: 500; vertical-align: top; }
   .insert-slot { height: 20px; margin: -4px 0; display: flex; align-items: center; gap: 6px; color: var(--primary-color); }
   .insert-slot span { display: block; height: 1px; flex: 1; background: color-mix(in srgb, var(--primary-color) 35%, var(--divider-color)); }
   .insert-inline { width: 36px; height: 36px; margin-left: 4px; border-radius: 50%; color: var(--primary-color); background: color-mix(in srgb, var(--primary-color) 12%, transparent); display: grid; place-items: center; }
   .insert-inline ha-icon { --mdc-icon-size: 20px; }
-  .temp-control { width: 132px; display: grid; grid-template-columns: 44px 44px 44px; align-items: center; justify-self: center; gap: 0; }
+  .temp-control { width: 160px; display: grid; grid-template-columns: 40px 56px 40px; align-items: center; justify-self: center; gap: 12px; }
+  .temp-control .temp { justify-self: center; }
   .slot > .temp { justify-self: center; }
   .slot .del { margin-left: 4px; }
   .temp-step { color: var(--secondary-text-color); background: var(--card-background-color, var(--ha-card-background)); }

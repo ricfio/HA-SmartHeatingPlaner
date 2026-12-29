@@ -125,7 +125,7 @@
   "ui.discard": "Abandonner",
   "ui.saving": "Enregistrement …",
   "ui.save_days": "Enregistrer ({days})",
-  "ui.save": "Enregistrer",
+"ui.save": "Enregistrer", "ui.save_changes": "Enregistrer les modifications",
   "ui.finish_editing": "Terminer la modification",
   "ui.edit_schedule": "Modifier le programme",
   "ui.select_timeline_hint": "Sélectionnez une timeline pour afficher et modifier son programme.",

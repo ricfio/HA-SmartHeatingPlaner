@@ -127,7 +127,7 @@
   "ui.discard": "Odrzuć",
   "ui.saving": "Zapisywanie …",
   "ui.save_days": "Zapisz ({days})",
-  "ui.save": "Zapisz",
+"ui.save": "Zapisz", "ui.save_changes": "Zapisz zmiany",
   "ui.finish_editing": "Zakończ edycję",
   "ui.edit_schedule": "Edytuj harmonogram",
   "ui.select_timeline_hint": "Wybierz oś czasu, aby wyświetlić i edytować jej harmonogram.",
