@@ -1517,6 +1517,9 @@ class SmartHeatingPlanerCard extends HTMLElement {
   }
 
   _planNow() {
+    const activeGroup = this._entities.activeGroup && this._hass.states[this._entities.activeGroup]?.state;
+    const editGroup = this._entities.editGroup && this._hass.states[this._entities.editGroup]?.state;
+    if (activeGroup && editGroup && activeGroup !== editGroup) return "";
     const today = JS_DAY[new Date().getDay()];
     const slots = this._deviceSlots(today);
     if (!slots) return "";
