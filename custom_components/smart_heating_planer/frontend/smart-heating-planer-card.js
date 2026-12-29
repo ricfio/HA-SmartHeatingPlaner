@@ -193,6 +193,7 @@ function serializeSchedule(slots, profile) {
   return parts.join(" ");
 }
 
+const cloneSlots = (slots) => slots.map((s) => ({ ...s }));
 const mergeAdjacentSlots = (slots) => slots.filter((slot, i) => i === 0 || slot.temp !== slots[i - 1].temp);
 
 class SmartHeatingPlanerCard extends HTMLElement {
@@ -229,7 +230,7 @@ class SmartHeatingPlanerCard extends HTMLElement {
     this._plannerEditing = false;
     this._editingDays = null;
     this._preparedEditSelection = null;
-    this.shadowRoot.addEventListener("click", (ev) => this._onClick(ev));
+    this.shadowRoot.addEventListener("click", (ev) => this._onClick(ev), true);
     // Don't re-render while a finger is on the card – otherwise the button is replaced
     // between touch and release and the tap is lost
     this.shadowRoot.addEventListener("pointerdown", () => (this._pointerDown = true));
